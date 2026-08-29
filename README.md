@@ -1,5 +1,10 @@
 # Causal Decision Agent
 
+[![CI](https://github.com/your-username/causal-decision-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/your-username/causal-decision-agent/actions)
+[![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Code Style: Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+
 An AI decision-analysis agent that takes a business question, connects it to experiment and metric data, investigates using statistical tools, and produces an evidence-backed **decision** (`rollout | hold | investigate`) with a reproducible audit trace.
 
 ---
@@ -83,3 +88,17 @@ CausalAI/
 ```powershell
 .\.venv\Scripts\python -m pytest tests/eval/test_eval_scenarios.py -s
 ```
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines, testing instructions, and pull request workflow.
+
+Please also review our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
