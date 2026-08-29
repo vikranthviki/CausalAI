@@ -1,0 +1,20 @@
+# Core Numerical and Statistical Libraries
+numpy>=1.24.0
+pandas>=2.0.0
+scipy>=1.10.0
+statsmodels>=0.14.0
+scikit-learn>=1.3.0
+
+# Causal & Econometric Engines (as specified in plan §1, §2, §5)
+statspai>=1.22.0
+dowhy>=0.11.1
+econml>=0.15.0
+
+# Embedded Database & Storage (as specified in plan §4)
+duckdb>=0.10.0
+
+# Data Models, Validation & MCP Server
+pydantic>=2.5.0
+fastmcp>=0.4.0
+mcp>=1.0.0
+tabulate>=0.9.0

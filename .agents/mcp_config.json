@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "causal-decision-agent": {
+      "command": "c:/Users/vikranth/OneDrive/Desktop/CausalAI/.venv/Scripts/python.exe",
+      "args": [
+        "-m",
+        "causal_agent.server.mcp_server"
+      ],
+      "env": {
+        "PYTHONPATH": "c:/Users/vikranth/OneDrive/Desktop/CausalAI/src",
+        "CAUSAL_DB_PATH": "c:/Users/vikranth/OneDrive/Desktop/CausalAI/causal_decision_agent.db"
+      }
+    }
+  }
+}
