@@ -1,8 +1,8 @@
 """Pytest fixtures and configuration for Causal Decision Agent."""
 
-import pytest
 import numpy as np
 import pandas as pd
+import pytest
 
 from causal_agent.data.duckdb_source import DuckDBSource
 from causal_agent.eval.synthetic_data import generate_benchmark_scenarios
@@ -33,9 +33,11 @@ def sample_ab_data():
     w = rng.binomial(1, 0.5, size=n)
     # Control conversion 10%, treatment 15%
     y = np.where(w == 1, rng.binomial(1, 0.15, size=n), rng.binomial(1, 0.10, size=n))
-    return pd.DataFrame({
-        "user_id": [f"u_{i}" for i in range(n)],
-        "variant": np.where(w == 1, "treatment", "control"),
-        "is_treated": w,
-        "conversion": y,
-    })
+    return pd.DataFrame(
+        {
+            "user_id": [f"u_{i}" for i in range(n)],
+            "variant": np.where(w == 1, "treatment", "control"),
+            "is_treated": w,
+            "conversion": y,
+        }
+    )

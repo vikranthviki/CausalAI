@@ -1,6 +1,5 @@
 """Unit tests for the LLM Planner and context formulation."""
 
-import pytest
 from causal_agent.planner.llm import LLMPlanner
 
 

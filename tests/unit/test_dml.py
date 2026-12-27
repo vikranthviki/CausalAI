@@ -1,8 +1,8 @@
 """Unit tests for Double Machine Learning (DML) estimator."""
 
-import pytest
 import numpy as np
 import pandas as pd
+
 from stat_runtime.causal.dml import estimate_dml
 
 
@@ -23,12 +23,14 @@ def test_dml_estimation_clean():
     noise = rng.normal(0, 0.5, size=n)
     y = 1.5 * x1 + 2.0 * x2 + true_tau * d + noise
 
-    df = pd.DataFrame({
-        "d": d,
-        "y": y,
-        "x1": x1,
-        "x2": x2,
-    })
+    df = pd.DataFrame(
+        {
+            "d": d,
+            "y": y,
+            "x1": x1,
+            "x2": x2,
+        }
+    )
 
     res = estimate_dml(
         df=df,

@@ -5,7 +5,8 @@ Returns structured measurements, never verdicts.
 Computes Standardized Mean Differences (SMD) and t-tests across variants.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -53,17 +54,19 @@ def check_covariate_balance(
         # Welch's t-test for covariate difference
         t_stat, p_val = stats.ttest_ind(treat_data, ctrl_data, equal_var=False)
 
-        balance_results.append({
-            "covariate": cov,
-            "control_mean": round(mean_ctrl, 4),
-            "treatment_mean": round(mean_treat, 4),
-            "control_std": round(float(ctrl_data.std()), 4) if len(ctrl_data) > 1 else 0.0,
-            "treatment_std": round(float(treat_data.std()), 4) if len(treat_data) > 1 else 0.0,
-            "smd": round(smd, 4),
-            "abs_smd": round(abs(smd), 4),
-            "p_value": float(p_val) if not np.isnan(p_val) else 1.0,
-            "t_statistic": round(float(t_stat), 4) if not np.isnan(t_stat) else 0.0,
-        })
+        balance_results.append(
+            {
+                "covariate": cov,
+                "control_mean": round(mean_ctrl, 4),
+                "treatment_mean": round(mean_treat, 4),
+                "control_std": round(float(ctrl_data.std()), 4) if len(ctrl_data) > 1 else 0.0,
+                "treatment_std": round(float(treat_data.std()), 4) if len(treat_data) > 1 else 0.0,
+                "smd": round(smd, 4),
+                "abs_smd": round(abs(smd), 4),
+                "p_value": float(p_val) if not np.isnan(p_val) else 1.0,
+                "t_statistic": round(float(t_stat), 4) if not np.isnan(t_stat) else 0.0,
+            }
+        )
 
     max_smd = max([r["abs_smd"] for r in balance_results]) if balance_results else 0.0
 

@@ -1,8 +1,8 @@
 """Unit tests for CUPED variance reduction module."""
 
-import pytest
 import numpy as np
 import pandas as pd
+
 from stat_runtime.experiment.cuped import estimate_cuped
 
 
@@ -19,11 +19,13 @@ def test_cuped_estimation():
     true_lift = 5.0
     y = x + true_lift * w + rng.normal(0, 5, size=n)
 
-    df = pd.DataFrame({
-        "w": w,
-        "y": y,
-        "pre_x": x,
-    })
+    df = pd.DataFrame(
+        {
+            "w": w,
+            "y": y,
+            "pre_x": x,
+        }
+    )
 
     res = estimate_cuped(
         df=df,

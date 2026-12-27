@@ -5,15 +5,16 @@ Produces a reproducible trace of how the agent investigated data, tools called,
 raw measurements obtained, and rationale for decisions.
 """
 
+import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-import json
 from typing import Any, Dict, List, Optional
 
 
 @dataclass
 class ToolExecutionRecord:
     """Record of a statistical tool execution in the runtime."""
+
     tool_name: str
     arguments: Dict[str, Any]
     output: Dict[str, Any]
@@ -24,6 +25,7 @@ class ToolExecutionRecord:
 @dataclass
 class ProvenanceArtifact:
     """Audit artifact capturing full provenance and reproducibility trace."""
+
     question: str
     design_type: str
     experiment_id: Optional[str] = None

@@ -15,13 +15,13 @@ as well as direct OpenAI (``OPENAI_API_KEY``).
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass, field
+import contextlib
 import io
 import json
 import os
 import re
 import time
-import contextlib
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -31,11 +31,9 @@ import pandas as pd
 
 from causal_agent.data.duckdb_source import DuckDBSource
 from causal_agent.decision.engine import DecisionEngine
-from causal_agent.eval.golden_datasets import DEFAULT_GOLDEN_DIR, load_golden_manifest
 from causal_agent.eval.synthetic_data import ScenarioMetadata, generate_benchmark_scenarios
 from causal_agent.planner.deterministic import DeterministicPlanner
 from causal_agent.server.mcp_server import CausalMCPServer
-
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
@@ -62,6 +60,7 @@ def load_dotenv(env_path: Optional[Path] = None) -> None:
 @dataclass
 class ArmScenarioResult:
     """Result for a single scenario (or golden dataset) in one benchmark arm."""
+
     arm: str
     model: str
     scenario_id: str
@@ -85,6 +84,7 @@ class ArmScenarioResult:
 @dataclass
 class ArmSummary:
     """Aggregated metrics for one (arm, model) pair."""
+
     arm: str
     model: str
     total_scenarios: int
@@ -126,7 +126,9 @@ class OpenRouterClient:
                 prov = "openrouter"
             elif model.startswith("gemini") and os.environ.get("GOOGLE_API_KEY"):
                 prov = "google"
-            elif (model.startswith("gpt-") or model.startswith("o")) and os.environ.get("OPENAI_API_KEY"):
+            elif (model.startswith("gpt-") or model.startswith("o")) and os.environ.get(
+                "OPENAI_API_KEY"
+            ):
                 prov = "openai"
             elif os.environ.get("OPENROUTER_API_KEY"):
                 prov = "openrouter"
@@ -136,11 +138,20 @@ class OpenRouterClient:
                 prov = "google"
 
         if prov == "google" and os.environ.get("GOOGLE_API_KEY"):
-            return self.explicit_api_key or os.environ["GOOGLE_API_KEY"], self.explicit_base_url or GOOGLE_CHAT_URL
+            return (
+                self.explicit_api_key or os.environ["GOOGLE_API_KEY"],
+                self.explicit_base_url or GOOGLE_CHAT_URL,
+            )
         if prov == "openai" and os.environ.get("OPENAI_API_KEY"):
-            return self.explicit_api_key or os.environ["OPENAI_API_KEY"], self.explicit_base_url or OPENAI_CHAT_URL
+            return (
+                self.explicit_api_key or os.environ["OPENAI_API_KEY"],
+                self.explicit_base_url or OPENAI_CHAT_URL,
+            )
         if prov == "openrouter" and os.environ.get("OPENROUTER_API_KEY"):
-            return self.explicit_api_key or os.environ["OPENROUTER_API_KEY"], self.explicit_base_url or OPENROUTER_CHAT_URL
+            return (
+                self.explicit_api_key or os.environ["OPENROUTER_API_KEY"],
+                self.explicit_base_url or OPENROUTER_CHAT_URL,
+            )
 
         raise RuntimeError(
             "No matching API key found. Set OPENROUTER_API_KEY, OPENAI_API_KEY, or GOOGLE_API_KEY."
@@ -177,7 +188,7 @@ class OpenRouterClient:
             for attempt in range(4):
                 resp = client.post(base_url, headers=headers, json=payload)
                 if resp.status_code in (429, 503) and attempt < 3:
-                    time.sleep(2.0 * (2 ** attempt))
+                    time.sleep(2.0 * (2**attempt))
                     continue
                 if resp.status_code == 400:
                     err_text = resp.text
@@ -212,18 +223,22 @@ class OpenRouterClient:
                 if m.get("content"):
                     input_items.append({"role": "assistant", "content": m["content"]})
                 for tc in m.get("tool_calls") or []:
-                    input_items.append({
-                        "type": "function_call",
-                        "call_id": tc["id"],
-                        "name": tc["function"]["name"],
-                        "arguments": tc["function"]["arguments"],
-                    })
+                    input_items.append(
+                        {
+                            "type": "function_call",
+                            "call_id": tc["id"],
+                            "name": tc["function"]["name"],
+                            "arguments": tc["function"]["arguments"],
+                        }
+                    )
             elif role == "tool":
-                input_items.append({
-                    "type": "function_call_output",
-                    "call_id": m["tool_call_id"],
-                    "output": m.get("content") or "",
-                })
+                input_items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": m["tool_call_id"],
+                        "output": m.get("content") or "",
+                    }
+                )
 
         payload: Dict[str, Any] = {"model": model, "input": input_items}
         if tools:
@@ -241,7 +256,7 @@ class OpenRouterClient:
             for attempt in range(4):
                 resp = client.post(OPENAI_RESPONSES_URL, headers=headers, json=payload)
                 if resp.status_code in (429, 503) and attempt < 3:
-                    time.sleep(2.0 * (2 ** attempt))
+                    time.sleep(2.0 * (2**attempt))
                     continue
                 resp.raise_for_status()
                 data = resp.json()
@@ -256,14 +271,16 @@ class OpenRouterClient:
                     if c.get("type") in ("output_text", "text"):
                         text_parts.append(c.get("text", ""))
             elif itype == "function_call":
-                tool_calls.append({
-                    "id": item.get("call_id") or item.get("id"),
-                    "type": "function",
-                    "function": {
-                        "name": item["name"],
-                        "arguments": item.get("arguments", "{}"),
-                    },
-                })
+                tool_calls.append(
+                    {
+                        "id": item.get("call_id") or item.get("id"),
+                        "type": "function",
+                        "function": {
+                            "name": item["name"],
+                            "arguments": item.get("arguments", "{}"),
+                        },
+                    }
+                )
 
         usage = data.get("usage", {})
         msg: Dict[str, Any] = {"role": "assistant", "content": "\n".join(text_parts) or None}
@@ -338,9 +355,7 @@ def _parse_verdict_json(content: str) -> Dict[str, Any]:
 
 def _build_experiment_context_snapshot(db: DuckDBSource, experiment_id: str) -> str:
     """Build a compact schema + summary-stats snapshot for Arm 2 (llm_only)."""
-    exp_df = db.query(
-        "SELECT * FROM experiments WHERE experiment_id = $id", {"id": experiment_id}
-    )
+    exp_df = db.query("SELECT * FROM experiments WHERE experiment_id = $id", {"id": experiment_id})
     assign_df = db.query(
         "SELECT variant, COUNT(*) AS n FROM assignments WHERE experiment_id = $id GROUP BY variant",
         {"id": experiment_id},
@@ -469,7 +484,11 @@ class FrontierBenchmarkRunner:
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
         actual = decision.verdict.value
-        est = float(decision.primary_metric_effect["effect"]) if decision.primary_metric_effect else None
+        est = (
+            float(decision.primary_metric_effect["effect"])
+            if decision.primary_metric_effect
+            else None
+        )
         err = abs(est - scen.injected_primary_effect) if est is not None else None
         return ArmScenarioResult(
             arm="deterministic",
@@ -479,7 +498,9 @@ class FrontierBenchmarkRunner:
             expected_decision=scen.expected_decision,
             actual_decision=actual,
             decision_correct=(actual == scen.expected_decision),
-            is_false_positive_rollout=(actual == "rollout" and scen.expected_decision in ("hold", "investigate")),
+            is_false_positive_rollout=(
+                actual == "rollout" and scen.expected_decision in ("hold", "investigate")
+            ),
             injected_effect=scen.injected_primary_effect,
             estimated_effect=est,
             effect_error=err,
@@ -527,11 +548,13 @@ class FrontierBenchmarkRunner:
                 fn_args = json.loads(tc["function"].get("arguments") or "{}")
                 out_str = tool_executor(fn_name, fn_args)
                 tool_outputs.append(out_str)
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc["id"],
-                    "content": out_str,
-                })
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": out_str,
+                    }
+                )
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
         parsed = _parse_verdict_json(content)
@@ -578,9 +601,7 @@ class FrontierBenchmarkRunner:
         elif arm == "llm_mcp":
             tools = _mcp_tool_schemas()
             mcp = CausalMCPServer(data_source=db)
-            prompt = (
-                f"{question}\n\nUse the CausalAI MCP tools (pass experiment_id='{scen.experiment_id}')."
-            )
+            prompt = f"{question}\n\nUse the CausalAI MCP tools (pass experiment_id='{scen.experiment_id}')."
 
             def _exec_mcp(name: str, args: Dict[str, Any]) -> str:
                 try:
@@ -592,15 +613,18 @@ class FrontierBenchmarkRunner:
                             )
                             evidence = self.det_planner.execute_plan(plan, db)
                             decision = self.decision_engine.evaluate(evidence)
-                            return json.dumps({
-                                "verdict": decision.verdict.value,
-                                "confidence": decision.confidence,
-                                "effect_estimate": decision.primary_metric_effect,
-                                "diagnostics_passed": decision.diagnostics_passed,
-                                "summary": decision.summary,
-                                "reasons": decision.reasons,
-                                "evidence_summary": evidence.render_summary(),
-                            }, default=str)
+                            return json.dumps(
+                                {
+                                    "verdict": decision.verdict.value,
+                                    "confidence": decision.confidence,
+                                    "effect_estimate": decision.primary_metric_effect,
+                                    "diagnostics_passed": decision.diagnostics_passed,
+                                    "summary": decision.summary,
+                                    "reasons": decision.reasons,
+                                    "evidence_summary": evidence.render_summary(),
+                                },
+                                default=str,
+                            )
                         res = mcp.analyze_question(
                             question=args.get("question", question),
                             table_name=args.get("table_name"),
@@ -657,7 +681,9 @@ class FrontierBenchmarkRunner:
             expected_decision=scen.expected_decision,
             actual_decision=actual,
             decision_correct=(actual == scen.expected_decision),
-            is_false_positive_rollout=(actual == "rollout" and scen.expected_decision in ("hold", "investigate")),
+            is_false_positive_rollout=(
+                actual == "rollout" and scen.expected_decision in ("hold", "investigate")
+            ),
             injected_effect=scen.injected_primary_effect,
             estimated_effect=est,
             effect_error=err,
@@ -699,20 +725,26 @@ class FrontierBenchmarkRunner:
                 errs = [r.effect_error for r in results if r.effect_error is not None]
                 total_claimed = sum(r.total_claimed_numbers for r in results)
                 total_halluc = sum(r.hallucinated_numbers for r in results)
-                summaries.append(ArmSummary(
-                    arm=arm,
-                    model=model,
-                    total_scenarios=n,
-                    decision_accuracy_pct=(correct / n * 100.0) if n else 0.0,
-                    false_positive_rollouts=fp,
-                    false_positive_rollout_rate_pct=(fp / n * 100.0) if n else 0.0,
-                    mean_effect_error=float(np.mean(errs)) if errs else None,
-                    hallucination_rate_pct=(total_halluc / total_claimed * 100.0) if total_claimed else 0.0,
-                    mean_latency_ms=float(np.mean([r.latency_ms for r in results])) if results else 0.0,
-                    total_tokens=sum(r.prompt_tokens + r.completion_tokens for r in results),
-                    error_count=sum(1 for r in results if r.error),
-                    results=results,
-                ))
+                summaries.append(
+                    ArmSummary(
+                        arm=arm,
+                        model=model,
+                        total_scenarios=n,
+                        decision_accuracy_pct=(correct / n * 100.0) if n else 0.0,
+                        false_positive_rollouts=fp,
+                        false_positive_rollout_rate_pct=(fp / n * 100.0) if n else 0.0,
+                        mean_effect_error=float(np.mean(errs)) if errs else None,
+                        hallucination_rate_pct=(
+                            (total_halluc / total_claimed * 100.0) if total_claimed else 0.0
+                        ),
+                        mean_latency_ms=(
+                            float(np.mean([r.latency_ms for r in results])) if results else 0.0
+                        ),
+                        total_tokens=sum(r.prompt_tokens + r.completion_tokens for r in results),
+                        error_count=sum(1 for r in results if r.error),
+                        results=results,
+                    )
+                )
         return summaries
 
 
@@ -736,7 +768,9 @@ def format_comparison_markdown(summaries: List[ArmSummary]) -> str:
 
 def main() -> None:
     load_dotenv()
-    parser = argparse.ArgumentParser(description="Benchmark CausalAI vs Frontier LLMs (via OpenRouter)")
+    parser = argparse.ArgumentParser(
+        description="Benchmark CausalAI vs Frontier LLMs (via OpenRouter)"
+    )
     parser.add_argument(
         "--arms",
         default="deterministic",

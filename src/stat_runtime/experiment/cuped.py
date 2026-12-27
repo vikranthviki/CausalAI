@@ -5,7 +5,8 @@ Returns structured measurements, never verdicts.
 Adjusts the outcome variable using pre-experiment metric baseline to reduce variance.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -39,14 +40,14 @@ def estimate_cuped(
         cov_yx = float(np.cov(y, x)[0, 1])
         theta = float(cov_yx / var_x)
         corr_yx = float(np.corrcoef(y, x)[0, 1])
-        var_reduction = float(corr_yx ** 2)
+        var_reduction = float(corr_yx**2)
 
     # Compute adjusted outcome
     mean_x = float(np.mean(x))
     y_cuped = y - theta * (x - mean_x)
 
-    ctrl_mask = (w == control_val)
-    treat_mask = (w == treatment_val)
+    ctrl_mask = w == control_val
+    treat_mask = w == treatment_val
 
     y_ctrl = y_cuped[ctrl_mask]
     y_treat = y_cuped[treat_mask]
@@ -66,7 +67,9 @@ def estimate_cuped(
     se = float(np.sqrt(var_ctrl / n_ctrl + var_treat / n_treat))
 
     dof_num = (var_ctrl / n_ctrl + var_treat / n_treat) ** 2
-    dof_den = ((var_ctrl / n_ctrl) ** 2) / (n_ctrl - 1) + ((var_treat / n_treat) ** 2) / (n_treat - 1)
+    dof_den = ((var_ctrl / n_ctrl) ** 2) / (n_ctrl - 1) + ((var_treat / n_treat) ** 2) / (
+        n_treat - 1
+    )
     dof = dof_num / dof_den if dof_den > 0 else (n_ctrl + n_treat - 2)
 
     t_stat = diff / se if se > 0 else 0.0

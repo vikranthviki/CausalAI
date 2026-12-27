@@ -5,7 +5,8 @@ Returns structured measurements, never verdicts.
 Computes ATE, standard error, confidence intervals, relative lift, and p-value.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -24,7 +25,7 @@ def estimate_ab_test(
     Uses Welch's t-test (heteroskedasticity-robust).
     """
     clean_df = df[[treatment_col, outcome_col]].dropna()
-    
+
     ctrl = clean_df[clean_df[treatment_col] == control_val][outcome_col].values
     treat = clean_df[clean_df[treatment_col] == treatment_val][outcome_col].values
 
@@ -44,7 +45,9 @@ def estimate_ab_test(
 
     # Welch-Satterthwaite degrees of freedom
     dof_num = (var_ctrl / n_ctrl + var_treat / n_treat) ** 2
-    dof_den = ((var_ctrl / n_ctrl) ** 2) / (n_ctrl - 1) + ((var_treat / n_treat) ** 2) / (n_treat - 1)
+    dof_den = ((var_ctrl / n_ctrl) ** 2) / (n_ctrl - 1) + ((var_treat / n_treat) ** 2) / (
+        n_treat - 1
+    )
     dof = dof_num / dof_den if dof_den > 0 else (n_ctrl + n_treat - 2)
 
     t_stat = diff / se if se > 0 else 0.0

@@ -5,14 +5,15 @@ Thin wrapper over StatsPAI / EconML / cross-fitted residualization (Chernozhukov
 Returns structured measurements, never verdicts.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
+
 import numpy as np
 import pandas as pd
+from scipy import stats
 from sklearn.base import clone
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
-from sklearn.linear_model import LassoCV, LinearRegression
+from sklearn.linear_model import LassoCV
 from sklearn.model_selection import KFold
-from scipy import stats
 
 
 def estimate_dml(
@@ -42,11 +43,19 @@ def estimate_dml(
     d = clean_df[treatment_col].values
 
     if model_type == "random_forest":
-        base_model_y = RandomForestRegressor(n_estimators=100, max_depth=5, random_state=random_state)
-        base_model_d = RandomForestRegressor(n_estimators=100, max_depth=5, random_state=random_state)
+        base_model_y = RandomForestRegressor(
+            n_estimators=100, max_depth=5, random_state=random_state
+        )
+        base_model_d = RandomForestRegressor(
+            n_estimators=100, max_depth=5, random_state=random_state
+        )
     elif model_type == "gradient_boosting":
-        base_model_y = GradientBoostingRegressor(n_estimators=100, max_depth=3, random_state=random_state)
-        base_model_d = GradientBoostingRegressor(n_estimators=100, max_depth=3, random_state=random_state)
+        base_model_y = GradientBoostingRegressor(
+            n_estimators=100, max_depth=3, random_state=random_state
+        )
+        base_model_d = GradientBoostingRegressor(
+            n_estimators=100, max_depth=3, random_state=random_state
+        )
     else:
         base_model_y = LassoCV(cv=3, random_state=random_state)
         base_model_d = LassoCV(cv=3, random_state=random_state)
@@ -69,7 +78,7 @@ def estimate_dml(
         d_res[test_idx] = d_te - model_d.predict(X_te)
 
     # Regress y_res on d_res (no intercept)
-    d_var = np.mean(d_res ** 2)
+    d_var = np.mean(d_res**2)
     if d_var < 1e-12:
         raise ValueError("Treatment variation after conditioning on covariates is virtually zero.")
 
@@ -77,7 +86,7 @@ def estimate_dml(
 
     # Influence function for robust standard errors
     psi = (y_res - theta * d_res) * d_res / d_var
-    variance = np.mean(psi ** 2) / n
+    variance = np.mean(psi**2) / n
     se = float(np.sqrt(variance))
 
     z_stat = theta / se if se > 0 else 0.0

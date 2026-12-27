@@ -2,7 +2,6 @@
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from causal_agent.server.mcp_server import CausalMCPServer
 
@@ -17,12 +16,14 @@ def test_strongly_confounded_observational_csv(tmp_path, memory_db):
     # Strong positive confounder (+0.8 * confounder) masks -3.0 true treatment effect
     outcome = 10.0 + 0.8 * confounder - 3.0 * treatment + rng.normal(0.0, 1.5, n)
 
-    df = pd.DataFrame({
-        "user_id": [f"usr_{i}" for i in range(n)],
-        "treatment": treatment,
-        "revenue": outcome,
-        "cov_loyalty_score": confounder,
-    })
+    df = pd.DataFrame(
+        {
+            "user_id": [f"usr_{i}" for i in range(n)],
+            "treatment": treatment,
+            "revenue": outcome,
+            "cov_loyalty_score": confounder,
+        }
+    )
     csv_path = tmp_path / "messy_confounded.csv"
     df.to_csv(csv_path, index=False)
 
@@ -58,13 +59,15 @@ def test_categorical_confounders_dirty_nulls_and_outliers(tmp_path, memory_db):
     rev_str[10] = "null"
     rev_str[15] = ""
 
-    df = pd.DataFrame({
-        "customer_id": range(1, n + 1),
-        "region": regions,
-        "variant": treatment,
-        "revenue": rev_str,
-        "free_text_notes": [f"Customer note #{i} with random text" for i in range(n)],
-    })
+    df = pd.DataFrame(
+        {
+            "customer_id": range(1, n + 1),
+            "region": regions,
+            "variant": treatment,
+            "revenue": rev_str,
+            "free_text_notes": [f"Customer note #{i} with random text" for i in range(n)],
+        }
+    )
     csv_path = tmp_path / "messy_dirty.csv"
     df.to_csv(csv_path, index=False)
 

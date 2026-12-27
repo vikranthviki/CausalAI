@@ -8,21 +8,22 @@ and assembling the EvidenceState package:
 - Observational / Double Machine Learning (estimate_dml, placebo permutation, bootstrap stability)
 """
 
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
+
 import numpy as np
 import pandas as pd
 
 from causal_agent.data.base import DataSource
 from causal_agent.evidence.state import EvidenceState
 from causal_agent.planner.base import AnalysisPlan, AnalysisPlanner
-from stat_runtime.experiment.srm import check_srm
-from stat_runtime.experiment.balance import check_covariate_balance
-from stat_runtime.experiment.ab_test import estimate_ab_test
-from stat_runtime.experiment.cuped import estimate_cuped
 from stat_runtime.causal.did import estimate_did
 from stat_runtime.causal.dml import estimate_dml
-from stat_runtime.causal.refutation import run_placebo_treatment_refuter, run_bootstrap_refuter
-from stat_runtime.data.profiling import detect_data_structure, flag_variable_candidates, detect_analysis_context
+from stat_runtime.causal.refutation import run_bootstrap_refuter, run_placebo_treatment_refuter
+from stat_runtime.data.profiling import detect_analysis_context, flag_variable_candidates
+from stat_runtime.experiment.ab_test import estimate_ab_test
+from stat_runtime.experiment.balance import check_covariate_balance
+from stat_runtime.experiment.cuped import estimate_cuped
+from stat_runtime.experiment.srm import check_srm
 from stat_runtime.provenance.artifact import ProvenanceArtifact
 
 
@@ -31,16 +32,16 @@ def adjust_pvalues_fdr(p_values: List[float]) -> List[float]:
     n = len(p_values)
     if n <= 1:
         return list(p_values)
-    
+
     indexed = sorted(enumerate(p_values), key=lambda x: x[1])
     adjusted = [0.0] * n
-    
+
     cum_min = 1.0
     for rank, (orig_idx, p_val) in reversed(list(enumerate(indexed, 1))):
         adj = min(1.0, (p_val * n) / rank)
         cum_min = min(cum_min, adj)
         adjusted[orig_idx] = cum_min
-        
+
     return adjusted
 
 
@@ -78,12 +79,13 @@ class DeterministicPlanner(AnalysisPlanner):
         else:
             raise ValueError("Either experiment_id or table_name must be provided")
 
-    def _plan_experiment(self, question: str, experiment_id: str, data_source: DataSource) -> AnalysisPlan:
+    def _plan_experiment(
+        self, question: str, experiment_id: str, data_source: DataSource
+    ) -> AnalysisPlan:
         """Plan analysis for data in the canonical experiment schema (original logic)."""
         # Query experiment metadata
         exp_df = data_source.query(
-            "SELECT * FROM experiments WHERE experiment_id = $exp_id",
-            {"exp_id": experiment_id}
+            "SELECT * FROM experiments WHERE experiment_id = $exp_id", {"exp_id": experiment_id}
         )
         if exp_df.empty:
             raise ValueError(f"Experiment '{experiment_id}' not found in data source.")
@@ -91,7 +93,6 @@ class DeterministicPlanner(AnalysisPlanner):
         exp_row = exp_df.iloc[0]
         exp_name = str(exp_row["name"]).lower()
         treatment_name = exp_row["treatment"]
-        control_name = exp_row["control"]
         q_lower = question.lower()
 
         # Fetch available metrics
@@ -102,7 +103,7 @@ class DeterministicPlanner(AnalysisPlanner):
             JOIN assignments a ON m.user_id = a.user_id
             WHERE a.experiment_id = $exp_id
             """,
-            {"exp_id": experiment_id}
+            {"exp_id": experiment_id},
         )
         all_metrics = metrics_df["metric_name"].tolist() if not metrics_df.empty else ["conversion"]
 
@@ -111,7 +112,12 @@ class DeterministicPlanner(AnalysisPlanner):
         guardrail_names = [g["metric_name"] for g in guardrail_records]
 
         # Identify candidate covariates (e.g. metrics starting with cov_ or pre_)
-        covariates = [m for m in all_metrics if m.startswith("cov_") or (m.startswith("pre_") and not m.startswith(f"pre_{all_metrics[0]}"))]
+        covariates = [
+            m
+            for m in all_metrics
+            if m.startswith("cov_")
+            or (m.startswith("pre_") and not m.startswith(f"pre_{all_metrics[0]}"))
+        ]
 
         # Identify primary metric
         primary_metric = "conversion"
@@ -127,11 +133,23 @@ class DeterministicPlanner(AnalysisPlanner):
         # if randomized: use_experiment_analysis()
         # elif panel and intervention_time: use_did()
         # else: use_observational_analysis()
-        if "panel" in q_lower or "did" in q_lower or "difference_in_differences" in exp_name or "did" in exp_name or "panel" in exp_name:
+        if (
+            "panel" in q_lower
+            or "did" in q_lower
+            or "difference_in_differences" in exp_name
+            or "did" in exp_name
+            or "panel" in exp_name
+        ):
             design = "panel"
             estimand = "DiD_ATT"
             diagnostics = ["parallel_trends", "missingness"]
-        elif "observational" in q_lower or "dml" in q_lower or "observational" in exp_name or "dml" in exp_name or "confound" in exp_name:
+        elif (
+            "observational" in q_lower
+            or "dml" in q_lower
+            or "observational" in exp_name
+            or "dml" in exp_name
+            or "confound" in exp_name
+        ):
             design = "observational"
             estimand = "DML_ATE"
             diagnostics = ["confounding_profile", "placebo_refutation", "bootstrap_stability"]
@@ -244,7 +262,9 @@ class DeterministicPlanner(AnalysisPlanner):
         else:
             return self._execute_randomized_experiment(plan, data_source)
 
-    def _execute_randomized_experiment(self, plan: AnalysisPlan, data_source: DataSource) -> EvidenceState:
+    def _execute_randomized_experiment(
+        self, plan: AnalysisPlan, data_source: DataSource
+    ) -> EvidenceState:
         """Execute pipeline for randomized A/B experiments."""
         evidence = EvidenceState(
             question=plan.question,
@@ -271,7 +291,9 @@ class DeterministicPlanner(AnalysisPlanner):
 
         if len(counts) >= 2:
             srm_res = check_srm(observed_counts=counts, variant_names=variants)
-            provenance.record_tool_call("check_srm", {"counts": counts, "variants": variants}, srm_res)
+            provenance.record_tool_call(
+                "check_srm", {"counts": counts, "variants": variants}, srm_res
+            )
 
             p_val = srm_res["result"]["p_value"]
             if p_val < self.srm_alpha:
@@ -291,9 +313,9 @@ class DeterministicPlanner(AnalysisPlanner):
                     cov_df = cov_df.merge(
                         c_data[["user_id", "metric_value"]].rename(columns={"metric_value": cov}),
                         on="user_id",
-                        how="left"
+                        how="left",
                     )
-            
+
             valid_covs = [c for c in plan.covariates if c in cov_df.columns]
             if valid_covs:
                 bal_res = check_covariate_balance(
@@ -303,23 +325,37 @@ class DeterministicPlanner(AnalysisPlanner):
                     control_val=0,
                     treatment_val=1,
                 )
-                provenance.record_tool_call("check_covariate_balance", {"covariates": valid_covs}, bal_res)
+                provenance.record_tool_call(
+                    "check_covariate_balance", {"covariates": valid_covs}, bal_res
+                )
                 max_smd = bal_res["result"]["max_abs_smd"]
                 if max_smd > self.balance_smd_threshold:
                     evidence.add_warning(
                         f"Covariate imbalance detected across variants (max SMD = {max_smd:.2f} > {self.balance_smd_threshold})"
                     )
                 else:
-                    evidence.add_finding(f"treatment balance acceptable (max SMD = {max_smd:.2f} <= {self.balance_smd_threshold})")
+                    evidence.add_finding(
+                        f"treatment balance acceptable (max SMD = {max_smd:.2f} <= {self.balance_smd_threshold})"
+                    )
 
         # 2c. Check Attrition / Missingness
-        ctrl_mask = (primary_data["is_treated"] == 0)
-        treat_mask = (primary_data["is_treated"] == 1)
+        ctrl_mask = primary_data["is_treated"] == 0
+        treat_mask = primary_data["is_treated"] == 1
         ctrl_n = int(ctrl_mask.sum())
         treat_n = int(treat_mask.sum())
         if ctrl_n > 0 and treat_n > 0:
-            ctrl_missing = float((primary_data.loc[ctrl_mask, "metric_value"].isna() | (primary_data.loc[ctrl_mask, "metric_value"] == -999)).mean())
-            treat_missing = float((primary_data.loc[treat_mask, "metric_value"].isna() | (primary_data.loc[treat_mask, "metric_value"] == -999)).mean())
+            ctrl_missing = float(
+                (
+                    primary_data.loc[ctrl_mask, "metric_value"].isna()
+                    | (primary_data.loc[ctrl_mask, "metric_value"] == -999)
+                ).mean()
+            )
+            treat_missing = float(
+                (
+                    primary_data.loc[treat_mask, "metric_value"].isna()
+                    | (primary_data.loc[treat_mask, "metric_value"] == -999)
+                ).mean()
+            )
             diff_attrition = abs(treat_missing - ctrl_missing)
             if diff_attrition > self.attrition_diff_threshold:
                 evidence.add_warning(
@@ -334,7 +370,7 @@ class DeterministicPlanner(AnalysisPlanner):
             merged = primary_data.merge(
                 pre_df[["user_id", "metric_value"]].rename(columns={"metric_value": "pre_metric"}),
                 on="user_id",
-                how="inner"
+                how="inner",
             )
             if not merged.empty:
                 cuped_res = estimate_cuped(
@@ -345,7 +381,9 @@ class DeterministicPlanner(AnalysisPlanner):
                     control_val=0,
                     treatment_val=1,
                 )
-                provenance.record_tool_call("estimate_cuped", {"metric": plan.primary_metric}, cuped_res)
+                provenance.record_tool_call(
+                    "estimate_cuped", {"metric": plan.primary_metric}, cuped_res
+                )
                 cuped_data = cuped_res["result"]
                 est_item = {
                     "metric_name": plan.primary_metric,
@@ -435,7 +473,9 @@ class DeterministicPlanner(AnalysisPlanner):
                         f"Guardrail {g_name} {verb} {abs(g_eff)*100:.2f}pp (statistically significant regression, p={g_pval:.4f})"
                     )
                 else:
-                    evidence.add_finding(f"guardrail {g_name} acceptable (effect: {g_eff*100:+.2f}pp)")
+                    evidence.add_finding(
+                        f"guardrail {g_name} acceptable (effect: {g_eff*100:+.2f}pp)"
+                    )
 
         # 5. Multiple Testing / FDR Correction
         if len(estimates_to_evaluate) > 1:
@@ -510,15 +550,17 @@ class DeterministicPlanner(AnalysisPlanner):
         provenance.record_tool_call("estimate_did", {"metric": plan.primary_metric}, did_res)
         did_data = did_res["result"]
 
-        evidence.add_estimate({
-            "metric_name": plan.primary_metric,
-            "effect": did_data["effect"],
-            "ci_low": did_data["ci_low"],
-            "ci_high": did_data["ci_high"],
-            "p_value": did_data["p_value"],
-            "method": "Difference_in_Differences",
-            "is_guardrail": False,
-        })
+        evidence.add_estimate(
+            {
+                "metric_name": plan.primary_metric,
+                "effect": did_data["effect"],
+                "ci_low": did_data["ci_low"],
+                "ci_high": did_data["ci_high"],
+                "p_value": did_data["p_value"],
+                "method": "Difference_in_Differences",
+                "is_guardrail": False,
+            }
+        )
         effect_sign = "+" if did_data["effect"] >= 0 else ""
         evidence.add_finding(
             f"{plan.primary_metric} {effect_sign}{did_data['effect']*100:.2f}pp (DiD estimate, p={did_data['p_value']:.4f})"
@@ -527,8 +569,12 @@ class DeterministicPlanner(AnalysisPlanner):
         # 2. Placebo / Parallel Trends Check
         pre_panel = primary_panel[primary_panel["is_post"] == 0]
         if len(pre_panel) >= 20 and pre_panel["is_treated"].nunique() > 1:
-            ctrl_pre_mean = float(pre_panel.loc[pre_panel["is_treated"] == 0, "metric_value"].mean())
-            treat_pre_mean = float(pre_panel.loc[pre_panel["is_treated"] == 1, "metric_value"].mean())
+            ctrl_pre_mean = float(
+                pre_panel.loc[pre_panel["is_treated"] == 0, "metric_value"].mean()
+            )
+            treat_pre_mean = float(
+                pre_panel.loc[pre_panel["is_treated"] == 1, "metric_value"].mean()
+            )
             pre_diff = abs(treat_pre_mean - ctrl_pre_mean)
             if pre_diff > 0.15:
                 evidence.add_warning(
@@ -551,26 +597,32 @@ class DeterministicPlanner(AnalysisPlanner):
                 provenance.record_tool_call("estimate_guardrail_did", {"metric": g_name}, g_res)
                 g_eff = g_res["result"]["effect"]
                 g_pval = g_res["result"]["p_value"]
-                evidence.add_estimate({
-                    "metric_name": g_name,
-                    "effect": g_eff,
-                    "ci_low": g_res["result"]["ci_low"],
-                    "ci_high": g_res["result"]["ci_high"],
-                    "p_value": g_pval,
-                    "method": "Difference_in_Differences",
-                    "is_guardrail": True,
-                })
+                evidence.add_estimate(
+                    {
+                        "metric_name": g_name,
+                        "effect": g_eff,
+                        "ci_low": g_res["result"]["ci_low"],
+                        "ci_high": g_res["result"]["ci_high"],
+                        "p_value": g_pval,
+                        "method": "Difference_in_Differences",
+                        "is_guardrail": True,
+                    }
+                )
                 if g_eff < 0 and g_pval < 0.05:
                     evidence.add_warning(
                         f"{g_name} declined {abs(g_eff)*100:.2f}pp (statistically significant DiD drop, p={g_pval:.4f})"
                     )
                 else:
-                    evidence.add_finding(f"guardrail {g_name} acceptable (DiD effect: {g_eff*100:+.2f}pp)")
+                    evidence.add_finding(
+                        f"guardrail {g_name} acceptable (DiD effect: {g_eff*100:+.2f}pp)"
+                    )
 
         evidence.provenance = [provenance.to_dict()]
         return evidence
 
-    def _execute_observational_dml(self, plan: AnalysisPlan, data_source: DataSource) -> EvidenceState:
+    def _execute_observational_dml(
+        self, plan: AnalysisPlan, data_source: DataSource
+    ) -> EvidenceState:
         """Execute Double Machine Learning pipeline for observational data."""
         evidence = EvidenceState(
             question=plan.question,
@@ -588,10 +640,16 @@ class DeterministicPlanner(AnalysisPlanner):
             evidence.add_warning("No observational data found for experiment")
             return evidence
 
-        evidence.add_finding("observational design: confounding adjustment required via Double Machine Learning")
+        evidence.add_finding(
+            "observational design: confounding adjustment required via Double Machine Learning"
+        )
 
         # 2. Join covariates
-        obs_df = primary_data[["user_id", "is_treated", "metric_value"]].copy().rename(columns={"metric_value": plan.primary_metric})
+        obs_df = (
+            primary_data[["user_id", "is_treated", "metric_value"]]
+            .copy()
+            .rename(columns={"metric_value": plan.primary_metric})
+        )
         valid_covs = []
         if plan.covariates:
             for cov in plan.covariates:
@@ -600,7 +658,7 @@ class DeterministicPlanner(AnalysisPlanner):
                     obs_df = obs_df.merge(
                         c_data[["user_id", "metric_value"]].rename(columns={"metric_value": cov}),
                         on="user_id",
-                        how="left"
+                        how="left",
                     )
                     valid_covs.append(cov)
 
@@ -611,8 +669,14 @@ class DeterministicPlanner(AnalysisPlanner):
         # 3. Confounder profiling
         if valid_covs:
             assoc = flag_variable_candidates(obs_df, "is_treated", plan.primary_metric, valid_covs)
-            provenance.record_tool_call("flag_variable_candidates", {"covariates": valid_covs}, assoc)
-            flagged = [a["variable"] for a in assoc["result"]["associations"] if a.get("potential_confounder_flag")]
+            provenance.record_tool_call(
+                "flag_variable_candidates", {"covariates": valid_covs}, assoc
+            )
+            flagged = [
+                a["variable"]
+                for a in assoc["result"]["associations"]
+                if a.get("potential_confounder_flag")
+            ]
             if flagged:
                 evidence.add_finding(f"identified potential confounders: {', '.join(flagged)}")
 
@@ -626,17 +690,21 @@ class DeterministicPlanner(AnalysisPlanner):
                 n_splits=5,
                 model_type="gradient_boosting",
             )
-            provenance.record_tool_call("estimate_dml", {"metric": plan.primary_metric, "covariates": valid_covs}, dml_res)
+            provenance.record_tool_call(
+                "estimate_dml", {"metric": plan.primary_metric, "covariates": valid_covs}, dml_res
+            )
             dml_data = dml_res["result"]
-            evidence.add_estimate({
-                "metric_name": plan.primary_metric,
-                "effect": dml_data["effect"],
-                "ci_low": dml_data["ci_low"],
-                "ci_high": dml_data["ci_high"],
-                "p_value": dml_data["p_value"],
-                "method": "Double_Machine_Learning",
-                "is_guardrail": False,
-            })
+            evidence.add_estimate(
+                {
+                    "metric_name": plan.primary_metric,
+                    "effect": dml_data["effect"],
+                    "ci_low": dml_data["ci_low"],
+                    "ci_high": dml_data["ci_high"],
+                    "p_value": dml_data["p_value"],
+                    "method": "Double_Machine_Learning",
+                    "is_guardrail": False,
+                }
+            )
             effect_sign = "+" if dml_data["effect"] >= 0 else ""
             evidence.add_finding(
                 f"{plan.primary_metric} {effect_sign}{dml_data['effect']*100:.2f}pp (DML-adjusted, p={dml_data['p_value']:.4f})"
@@ -662,14 +730,16 @@ class DeterministicPlanner(AnalysisPlanner):
             provenance.record_tool_call("refute_placebo_treatment", {}, placebo_res)
             placebo_mean = placebo_res["result"]["mean_placebo_effect"]
             placebo_pval = placebo_res["result"]["placebo_p_value_vs_zero"]
-            
+
             # Placebo failure if placebo effect is significantly non-zero and non-trivial magnitude
             if placebo_pval < 0.01 and abs(placebo_mean) > 0.3 * abs(dml_data["effect"]):
                 evidence.add_warning(
                     f"Placebo treatment refutation failed: statistically significant non-zero placebo effect detected ({placebo_mean:+.4f}, p={placebo_pval:.4f})"
                 )
             else:
-                evidence.add_finding(f"placebo treatment refutation passed (mean placebo effect: {placebo_mean:+.4f} ~ 0, p={placebo_pval:.4f})")
+                evidence.add_finding(
+                    f"placebo treatment refutation passed (mean placebo effect: {placebo_mean:+.4f} ~ 0, p={placebo_pval:.4f})"
+                )
 
             boot_res = run_bootstrap_refuter(
                 df=obs_df,
@@ -678,9 +748,13 @@ class DeterministicPlanner(AnalysisPlanner):
             )
             provenance.record_tool_call("refute_bootstrap_stability", {}, boot_res)
             boot_std = boot_res["result"]["bootstrap_std_error"]
-            evidence.add_finding(f"bootstrap stability verified (subsample std error: {boot_std:.4f})")
+            evidence.add_finding(
+                f"bootstrap stability verified (subsample std error: {boot_std:.4f})"
+            )
         else:
-            evidence.add_warning("Unadjusted observational estimate without covariate controls is vulnerable to omitted variable bias")
+            evidence.add_warning(
+                "Unadjusted observational estimate without covariate controls is vulnerable to omitted variable bias"
+            )
 
         # 6. Evaluate Guardrails
         for g_name in plan.guardrails:
@@ -696,26 +770,32 @@ class DeterministicPlanner(AnalysisPlanner):
                 provenance.record_tool_call("estimate_guardrail", {"metric": g_name}, g_res)
                 g_eff = g_res["result"]["effect"]
                 g_pval = g_res["result"]["p_value"]
-                evidence.add_estimate({
-                    "metric_name": g_name,
-                    "effect": g_eff,
-                    "ci_low": g_res["result"]["ci_low"],
-                    "ci_high": g_res["result"]["ci_high"],
-                    "p_value": g_pval,
-                    "method": "Welch_t_test",
-                    "is_guardrail": True,
-                })
+                evidence.add_estimate(
+                    {
+                        "metric_name": g_name,
+                        "effect": g_eff,
+                        "ci_low": g_res["result"]["ci_low"],
+                        "ci_high": g_res["result"]["ci_high"],
+                        "p_value": g_pval,
+                        "method": "Welch_t_test",
+                        "is_guardrail": True,
+                    }
+                )
                 if g_eff < 0 and g_pval < 0.05:
                     evidence.add_warning(
                         f"{g_name} declined {abs(g_eff)*100:.2f}pp (statistically significant drop, p={g_pval:.4f})"
                     )
                 else:
-                    evidence.add_finding(f"guardrail {g_name} acceptable (effect: {g_eff*100:+.2f}pp)")
+                    evidence.add_finding(
+                        f"guardrail {g_name} acceptable (effect: {g_eff*100:+.2f}pp)"
+                    )
 
         evidence.provenance = [provenance.to_dict()]
         return evidence
 
-    def _execute_general_analysis(self, plan: AnalysisPlan, data_source: DataSource) -> EvidenceState:
+    def _execute_general_analysis(
+        self, plan: AnalysisPlan, data_source: DataSource
+    ) -> EvidenceState:
         """Execute analysis pipeline for general (non-experiment) data.
 
         Works directly with DataFrames from tables, using column names from
@@ -747,7 +827,9 @@ class DeterministicPlanner(AnalysisPlanner):
 
         if plan.design == "randomized_experiment" and treatment_col and outcome_col:
             # Data looks like an experiment — run AB test pipeline
-            evidence.add_finding(f"experiment structure detected: treatment='{treatment_col}', outcome='{outcome_col}'")
+            evidence.add_finding(
+                f"experiment structure detected: treatment='{treatment_col}', outcome='{outcome_col}'"
+            )
 
             # Ensure treatment is numeric binary
             work_df = df.copy()
@@ -756,7 +838,9 @@ class DeterministicPlanner(AnalysisPlanner):
                 if len(unique_vals) == 2:
                     mapping = {unique_vals[0]: 0, unique_vals[1]: 1}
                     work_df[treatment_col] = work_df[treatment_col].map(mapping)
-                    evidence.add_finding(f"treatment encoding: {unique_vals[0]}=control(0), {unique_vals[1]}=treatment(1)")
+                    evidence.add_finding(
+                        f"treatment encoding: {unique_vals[0]}=control(0), {unique_vals[1]}=treatment(1)"
+                    )
 
             ab_res = estimate_ab_test(
                 df=work_df,
@@ -765,17 +849,21 @@ class DeterministicPlanner(AnalysisPlanner):
                 control_val=0,
                 treatment_val=1,
             )
-            provenance.record_tool_call("estimate_ab_test", {"treatment": treatment_col, "outcome": outcome_col}, ab_res)
+            provenance.record_tool_call(
+                "estimate_ab_test", {"treatment": treatment_col, "outcome": outcome_col}, ab_res
+            )
             ab_data = ab_res["result"]
-            evidence.add_estimate({
-                "metric_name": outcome_col,
-                "effect": ab_data["effect"],
-                "ci_low": ab_data["ci_low"],
-                "ci_high": ab_data["ci_high"],
-                "p_value": ab_data["p_value"],
-                "method": "Welch_t_test",
-                "is_guardrail": False,
-            })
+            evidence.add_estimate(
+                {
+                    "metric_name": outcome_col,
+                    "effect": ab_data["effect"],
+                    "ci_low": ab_data["ci_low"],
+                    "ci_high": ab_data["ci_high"],
+                    "p_value": ab_data["p_value"],
+                    "method": "Welch_t_test",
+                    "is_guardrail": False,
+                }
+            )
             effect_sign = "+" if ab_data["effect"] >= 0 else ""
             evidence.add_finding(
                 f"{outcome_col} {effect_sign}{ab_data['effect']:.4f} (p={ab_data['p_value']:.4f})"
@@ -790,7 +878,9 @@ class DeterministicPlanner(AnalysisPlanner):
             if not pd.api.types.is_numeric_dtype(work_df[treatment_col]):
                 unique_vals = sorted(work_df[treatment_col].dropna().unique())
                 if len(unique_vals) == 2:
-                    work_df[treatment_col] = work_df[treatment_col].map({unique_vals[0]: 0, unique_vals[1]: 1})
+                    work_df[treatment_col] = work_df[treatment_col].map(
+                        {unique_vals[0]: 0, unique_vals[1]: 1}
+                    )
 
             # Need a post_period indicator — detect from time column
             time_col = plan.time_col
@@ -807,7 +897,9 @@ class DeterministicPlanner(AnalysisPlanner):
                 post_col = "is_post" if "is_post" in work_df.columns else "post"
                 work_df["is_post"] = work_df[post_col].astype(int)
             else:
-                evidence.add_warning("No time column or post-period indicator found for DiD — falling back to observational analysis")
+                evidence.add_warning(
+                    "No time column or post-period indicator found for DiD — falling back to observational analysis"
+                )
                 evidence.provenance = [provenance.to_dict()]
                 return evidence
 
@@ -818,17 +910,21 @@ class DeterministicPlanner(AnalysisPlanner):
                 post_period_col="is_post",
                 unit_id_col=plan.unit_col,
             )
-            provenance.record_tool_call("estimate_did", {"outcome": outcome_col, "treatment": treatment_col}, did_res)
+            provenance.record_tool_call(
+                "estimate_did", {"outcome": outcome_col, "treatment": treatment_col}, did_res
+            )
             did_data = did_res["result"]
-            evidence.add_estimate({
-                "metric_name": outcome_col,
-                "effect": did_data["effect"],
-                "ci_low": did_data["ci_low"],
-                "ci_high": did_data["ci_high"],
-                "p_value": did_data["p_value"],
-                "method": "Difference_in_Differences",
-                "is_guardrail": False,
-            })
+            evidence.add_estimate(
+                {
+                    "metric_name": outcome_col,
+                    "effect": did_data["effect"],
+                    "ci_low": did_data["ci_low"],
+                    "ci_high": did_data["ci_high"],
+                    "p_value": did_data["p_value"],
+                    "method": "Difference_in_Differences",
+                    "is_guardrail": False,
+                }
+            )
             effect_sign = "+" if did_data["effect"] >= 0 else ""
             evidence.add_finding(
                 f"{outcome_col} {effect_sign}{did_data['effect']:.4f} (DiD, p={did_data['p_value']:.4f})"
@@ -836,13 +932,17 @@ class DeterministicPlanner(AnalysisPlanner):
 
         elif plan.design == "observational" and treatment_col and outcome_col:
             # Observational / DML analysis
-            evidence.add_finding(f"observational design: DML analysis on '{outcome_col}' with treatment '{treatment_col}'")
+            evidence.add_finding(
+                f"observational design: DML analysis on '{outcome_col}' with treatment '{treatment_col}'"
+            )
 
             work_df = df.copy()
             # Coerce common dirty string nulls
             work_df.replace(["N/A", "NA", "null", "NULL", "None", ""], np.nan, inplace=True)
             for col in work_df.columns:
-                if pd.api.types.is_object_dtype(work_df[col]) or pd.api.types.is_string_dtype(work_df[col]):
+                if pd.api.types.is_object_dtype(work_df[col]) or pd.api.types.is_string_dtype(
+                    work_df[col]
+                ):
                     parsed = pd.to_numeric(work_df[col], errors="coerce")
                     non_null = work_df[col].notna().sum()
                     if non_null > 0 and parsed.notna().sum() / non_null >= 0.8:
@@ -852,7 +952,9 @@ class DeterministicPlanner(AnalysisPlanner):
             if not pd.api.types.is_numeric_dtype(work_df[treatment_col]):
                 unique_vals = sorted(work_df[treatment_col].dropna().unique())
                 if len(unique_vals) == 2:
-                    work_df[treatment_col] = work_df[treatment_col].map({unique_vals[0]: 0, unique_vals[1]: 1})
+                    work_df[treatment_col] = work_df[treatment_col].map(
+                        {unique_vals[0]: 0, unique_vals[1]: 1}
+                    )
 
             # Flag extreme outliers in outcome (> 6 std from median)
             out_clean = pd.to_numeric(work_df[outcome_col], errors="coerce").dropna()
@@ -860,16 +962,25 @@ class DeterministicPlanner(AnalysisPlanner):
                 q1, q3 = float(out_clean.quantile(0.25)), float(out_clean.quantile(0.75))
                 iqr = q3 - q1
                 if iqr > 0:
-                    n_outliers = int(((out_clean < q1 - 5.0 * iqr) | (out_clean > q3 + 5.0 * iqr)).sum())
+                    n_outliers = int(
+                        ((out_clean < q1 - 5.0 * iqr) | (out_clean > q3 + 5.0 * iqr)).sum()
+                    )
                     if n_outliers > 0:
                         evidence.add_warning(
                             f"Heavy-tailed outliers detected in '{outcome_col}': {n_outliers} extreme values (>5x IQR)."
                         )
 
-            numeric_covs = [c for c in plan.covariates if c in work_df.columns and pd.api.types.is_numeric_dtype(work_df[c])]
+            numeric_covs = [
+                c
+                for c in plan.covariates
+                if c in work_df.columns and pd.api.types.is_numeric_dtype(work_df[c])
+            ]
             cat_covs = [
-                c for c in plan.covariates
-                if c in work_df.columns and not pd.api.types.is_numeric_dtype(work_df[c]) and work_df[c].nunique(dropna=True) <= 10
+                c
+                for c in plan.covariates
+                if c in work_df.columns
+                and not pd.api.types.is_numeric_dtype(work_df[c])
+                and work_df[c].nunique(dropna=True) <= 10
             ]
             if cat_covs:
                 dummies = pd.get_dummies(work_df[cat_covs], drop_first=True, dtype=float)
@@ -877,15 +988,20 @@ class DeterministicPlanner(AnalysisPlanner):
                 numeric_covs.extend(list(dummies.columns))
                 evidence.add_finding(f"encoded categorical confounders: {', '.join(cat_covs)}")
             valid_covs = [
-                c for c in dict.fromkeys(numeric_covs)
-                if c not in (treatment_col, outcome_col)
+                c for c in dict.fromkeys(numeric_covs) if c not in (treatment_col, outcome_col)
             ]
 
             if valid_covs:
                 # Profile confounders
                 assoc = flag_variable_candidates(work_df, treatment_col, outcome_col, valid_covs)
-                provenance.record_tool_call("flag_variable_candidates", {"covariates": valid_covs}, assoc)
-                flagged = [a["variable"] for a in assoc["result"]["associations"] if a.get("potential_confounder_flag")]
+                provenance.record_tool_call(
+                    "flag_variable_candidates", {"covariates": valid_covs}, assoc
+                )
+                flagged = [
+                    a["variable"]
+                    for a in assoc["result"]["associations"]
+                    if a.get("potential_confounder_flag")
+                ]
                 if flagged:
                     evidence.add_finding(f"identified potential confounders: {', '.join(flagged)}")
 
@@ -897,17 +1013,21 @@ class DeterministicPlanner(AnalysisPlanner):
                     n_splits=5,
                     model_type="gradient_boosting",
                 )
-                provenance.record_tool_call("estimate_dml", {"treatment": treatment_col, "outcome": outcome_col}, dml_res)
+                provenance.record_tool_call(
+                    "estimate_dml", {"treatment": treatment_col, "outcome": outcome_col}, dml_res
+                )
                 dml_data = dml_res["result"]
-                evidence.add_estimate({
-                    "metric_name": outcome_col,
-                    "effect": dml_data["effect"],
-                    "ci_low": dml_data["ci_low"],
-                    "ci_high": dml_data["ci_high"],
-                    "p_value": dml_data["p_value"],
-                    "method": "Double_Machine_Learning",
-                    "is_guardrail": False,
-                })
+                evidence.add_estimate(
+                    {
+                        "metric_name": outcome_col,
+                        "effect": dml_data["effect"],
+                        "ci_low": dml_data["ci_low"],
+                        "ci_high": dml_data["ci_high"],
+                        "p_value": dml_data["p_value"],
+                        "method": "Double_Machine_Learning",
+                        "is_guardrail": False,
+                    }
+                )
                 effect_sign = "+" if dml_data["effect"] >= 0 else ""
                 evidence.add_finding(
                     f"{outcome_col} {effect_sign}{dml_data['effect']:.4f} (DML-adjusted, p={dml_data['p_value']:.4f})"
@@ -936,14 +1056,20 @@ class DeterministicPlanner(AnalysisPlanner):
                     placebo_pval = placebo_res["result"]["placebo_p_value_vs_zero"]
 
                     if placebo_pval < 0.01 and abs(placebo_mean) > 0.3 * abs(dml_data["effect"]):
-                        evidence.add_warning(f"Placebo treatment refutation failed (effect: {placebo_mean:+.4f}, p={placebo_pval:.4f})")
+                        evidence.add_warning(
+                            f"Placebo treatment refutation failed (effect: {placebo_mean:+.4f}, p={placebo_pval:.4f})"
+                        )
                     else:
-                        evidence.add_finding(f"placebo refutation passed (mean: {placebo_mean:+.4f}, p={placebo_pval:.4f})")
+                        evidence.add_finding(
+                            f"placebo refutation passed (mean: {placebo_mean:+.4f}, p={placebo_pval:.4f})"
+                        )
                 except Exception:
                     evidence.add_unresolved("Placebo refutation could not be completed")
 
             else:
-                evidence.add_warning("No valid covariates for DML — observational estimate without confounding adjustment")
+                evidence.add_warning(
+                    "No valid covariates for DML — observational estimate without confounding adjustment"
+                )
 
         elif plan.design == "time_series" and outcome_col:
             # Time-series analysis — trend + structural break
@@ -954,7 +1080,9 @@ class DeterministicPlanner(AnalysisPlanner):
             time_col = plan.time_col
             if time_col and time_col in df.columns:
                 trend_res = analyze_trend(df, outcome_col=outcome_col, time_col=time_col)
-                provenance.record_tool_call("analyze_trend", {"outcome": outcome_col, "time": time_col}, trend_res)
+                provenance.record_tool_call(
+                    "analyze_trend", {"outcome": outcome_col, "time": time_col}, trend_res
+                )
 
                 trend_data = trend_res["result"]
                 if trend_data["trend_direction"] != "flat":
@@ -967,17 +1095,25 @@ class DeterministicPlanner(AnalysisPlanner):
 
                 # Structural break detection
                 break_res = detect_structural_breaks(df, outcome_col=outcome_col, time_col=time_col)
-                provenance.record_tool_call("detect_structural_breaks", {"outcome": outcome_col}, break_res)
+                provenance.record_tool_call(
+                    "detect_structural_breaks", {"outcome": outcome_col}, break_res
+                )
 
                 breaks = break_res["result"].get("breaks", [])
                 if breaks:
                     for brk in breaks:
-                        evidence.add_finding(f"structural break detected at index {brk['index']} (shift: {brk['shift']:.4f})")
+                        evidence.add_finding(
+                            f"structural break detected at index {brk['index']} (shift: {brk['shift']:.4f})"
+                        )
                 else:
                     evidence.add_finding("no structural breaks detected")
 
                 # Correlation with other numeric columns if available
-                numeric_cols = [c for c in df.columns if c != outcome_col and c != time_col and pd.api.types.is_numeric_dtype(df[c])]
+                numeric_cols = [
+                    c
+                    for c in df.columns
+                    if c != outcome_col and c != time_col and pd.api.types.is_numeric_dtype(df[c])
+                ]
                 if numeric_cols:
                     correlations = []
                     for col in numeric_cols[:5]:  # limit to top 5
@@ -990,12 +1126,14 @@ class DeterministicPlanner(AnalysisPlanner):
                         evidence.add_finding(
                             f"strongest correlate: '{top['variable']}' (r={top['correlation']:.4f})"
                         )
-                        evidence.add_estimate({
-                            "metric_name": outcome_col,
-                            "correlations": correlations,
-                            "method": "correlation_analysis",
-                            "is_guardrail": False,
-                        })
+                        evidence.add_estimate(
+                            {
+                                "metric_name": outcome_col,
+                                "correlations": correlations,
+                                "method": "correlation_analysis",
+                                "is_guardrail": False,
+                            }
+                        )
 
                 evidence.add_warning(
                     "Correlation and trend analysis — no causal claim possible without "
@@ -1009,17 +1147,21 @@ class DeterministicPlanner(AnalysisPlanner):
             evidence.add_finding(f"descriptive analysis of '{plan.table_name}'")
             if outcome_col and outcome_col in df.columns:
                 desc = df[outcome_col].describe()
-                evidence.add_estimate({
-                    "metric_name": outcome_col,
-                    "method": "descriptive_stats",
-                    "mean": float(desc["mean"]) if "mean" in desc else None,
-                    "std": float(desc["std"]) if "std" in desc else None,
-                    "min": float(desc["min"]) if "min" in desc else None,
-                    "max": float(desc["max"]) if "max" in desc else None,
-                    "count": int(desc["count"]) if "count" in desc else None,
-                    "is_guardrail": False,
-                })
-            evidence.add_warning("Only descriptive statistics available — no treatment variable identified for causal analysis")
+                evidence.add_estimate(
+                    {
+                        "metric_name": outcome_col,
+                        "method": "descriptive_stats",
+                        "mean": float(desc["mean"]) if "mean" in desc else None,
+                        "std": float(desc["std"]) if "std" in desc else None,
+                        "min": float(desc["min"]) if "min" in desc else None,
+                        "max": float(desc["max"]) if "max" in desc else None,
+                        "count": int(desc["count"]) if "count" in desc else None,
+                        "is_guardrail": False,
+                    }
+                )
+            evidence.add_warning(
+                "Only descriptive statistics available — no treatment variable identified for causal analysis"
+            )
 
         evidence.provenance = [provenance.to_dict()]
         return evidence

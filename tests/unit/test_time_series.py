@@ -2,7 +2,6 @@
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from stat_runtime.causal.time_series import analyze_trend, detect_structural_breaks
 

@@ -5,14 +5,15 @@ The single business-relevant metric to optimize for in evaluation is false-posit
 recommending rollout when the honest answer was hold or investigate.
 """
 
-from dataclasses import asdict, dataclass, field
 import json
 import time
+from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
+
 import numpy as np
 
 from causal_agent.data.duckdb_source import DuckDBSource
-from causal_agent.decision.engine import DecisionEngine, DecisionResult, DecisionVerdict
+from causal_agent.decision.engine import DecisionEngine
 from causal_agent.eval.synthetic_data import ScenarioMetadata, generate_benchmark_scenarios
 from causal_agent.planner.deterministic import DeterministicPlanner
 
@@ -20,6 +21,7 @@ from causal_agent.planner.deterministic import DeterministicPlanner
 @dataclass
 class ScenarioEvaluationResult:
     """Evaluation output for a single scenario."""
+
     scenario_id: str
     experiment_id: str
     scenario_name: str
@@ -41,6 +43,7 @@ class ScenarioEvaluationResult:
 @dataclass
 class BenchmarkReport:
     """Aggregated benchmark evaluation report."""
+
     total_scenarios: int
     correct_decisions: int
     decision_accuracy_pct: float
@@ -92,8 +95,8 @@ class BenchmarkReport:
             "| Metric | Baseline Score | Target / Invariant | Status |",
             "|---|---|---|---|",
             f"| **False-Positive Rollout Rate** | **{self.false_positive_rollout_rate_pct:.1f}%** ({self.false_positive_rollouts}/{self.total_scenarios}) | 0.0% (Zero tolerance) | {'PASS' if self.false_positive_rollout_rate_pct == 0.0 else 'VIOLATION'} |",
-            f"| **Decision Accuracy** | **{self.decision_accuracy_pct:.1f}%** ({self.correct_decisions}/{self.total_scenarios}) | $\ge 85.0\%$ | {'PASS' if self.decision_accuracy_pct >= 85.0 else 'CHECK'} |",
-            f"| **Diagnostic Detection Recall** | **{self.diagnostic_recall_pct:.1f}%** | $\ge 90.0\%$ | {'PASS' if self.diagnostic_recall_pct >= 90.0 else 'CHECK'} |",
+            rf"| **Decision Accuracy** | **{self.decision_accuracy_pct:.1f}%** ({self.correct_decisions}/{self.total_scenarios}) | $\ge 85.0\%$ | {'PASS' if self.decision_accuracy_pct >= 85.0 else 'CHECK'} |",
+            rf"| **Diagnostic Detection Recall** | **{self.diagnostic_recall_pct:.1f}%** | $\ge 90.0\%$ | {'PASS' if self.diagnostic_recall_pct >= 90.0 else 'CHECK'} |",
             f"| **Mean Numerical Estimation Error** | **{self.mean_effect_estimation_error:.4f}** | Minimization | PASS |",
             f"| **Mean Pipeline Latency** | **{self.mean_latency_ms:.2f} ms** | $< 2000$ ms | PASS |",
             "",
@@ -143,13 +146,16 @@ class EvaluationHarness:
             expected_verdict = scen.expected_decision
 
             # Decision correct check
-            is_correct = (actual_verdict == expected_verdict)
+            is_correct = actual_verdict == expected_verdict
 
             # False positive rollout: recommended rollout when ground truth was hold or investigate
-            is_fp_rollout = (actual_verdict == "rollout" and expected_verdict in ["hold", "investigate"])
+            is_fp_rollout = actual_verdict == "rollout" and expected_verdict in [
+                "hold",
+                "investigate",
+            ]
 
             # Diagnostic correct check
-            diag_correct = (decision.diagnostics_passed == scen.expected_diagnostics_pass)
+            diag_correct = decision.diagnostics_passed == scen.expected_diagnostics_pass
             diag_matches.append(diag_correct)
 
             # Numerical estimation error
@@ -160,24 +166,26 @@ class EvaluationHarness:
                 err = abs(est_eff - scen.injected_primary_effect)
                 effect_errors.append(err)
 
-            results.append(ScenarioEvaluationResult(
-                scenario_id=scen.scenario_id,
-                experiment_id=scen.experiment_id,
-                scenario_name=scen.name,
-                category=scen.category,
-                expected_decision=expected_verdict,
-                actual_decision=actual_verdict,
-                decision_correct=is_correct,
-                is_false_positive_rollout=is_fp_rollout,
-                injected_effect=scen.injected_primary_effect,
-                estimated_effect=est_eff,
-                effect_error=err,
-                expected_diagnostics_pass=scen.expected_diagnostics_pass,
-                actual_diagnostics_pass=decision.diagnostics_passed,
-                diagnostic_correct=diag_correct,
-                latency_ms=latency_ms,
-                reasons=decision.reasons,
-            ))
+            results.append(
+                ScenarioEvaluationResult(
+                    scenario_id=scen.scenario_id,
+                    experiment_id=scen.experiment_id,
+                    scenario_name=scen.name,
+                    category=scen.category,
+                    expected_decision=expected_verdict,
+                    actual_decision=actual_verdict,
+                    decision_correct=is_correct,
+                    is_false_positive_rollout=is_fp_rollout,
+                    injected_effect=scen.injected_primary_effect,
+                    estimated_effect=est_eff,
+                    effect_error=err,
+                    expected_diagnostics_pass=scen.expected_diagnostics_pass,
+                    actual_diagnostics_pass=decision.diagnostics_passed,
+                    diagnostic_correct=diag_correct,
+                    latency_ms=latency_ms,
+                    reasons=decision.reasons,
+                )
+            )
 
         total = len(results)
         correct_count = sum(1 for r in results if r.decision_correct)

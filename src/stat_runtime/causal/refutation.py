@@ -5,7 +5,8 @@ Placebo treatments, data subsets/bootstrap, and sensitivity checks.
 Returns structured measurements, never verdicts.
 """
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict
+
 import numpy as np
 import pandas as pd
 from scipy import stats

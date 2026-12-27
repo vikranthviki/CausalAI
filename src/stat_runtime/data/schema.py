@@ -2,12 +2,12 @@
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-import pandas as pd
 
 
 @dataclass
 class ColumnProfile:
     """Statistical profile of a dataset column."""
+
     name: str
     dtype: str
     missing_count: int
@@ -21,6 +21,7 @@ class ColumnProfile:
 @dataclass
 class DatasetProfile:
     """Profile of a dataset including detected design structure."""
+
     num_rows: int
     num_cols: int
     columns: Dict[str, ColumnProfile]

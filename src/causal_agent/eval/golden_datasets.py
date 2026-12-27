@@ -10,28 +10,19 @@ ground-truth treatment effects into ``data/golden/``:
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from typing import Any, Dict, List, Optional
 import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List
 
 import numpy as np
 import pandas as pd
 
-
 DEFAULT_GOLDEN_DIR = Path(__file__).resolve().parents[3] / "data" / "golden"
 
-IHDP_URL = (
-    "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/IHDP/csv/ihdp_npci_1.csv"
-)
-TWINS_T_URL = (
-    "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/TWINS/twin_pairs_T_3years_samesex.csv"
-)
-TWINS_Y_URL = (
-    "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/TWINS/twin_pairs_Y_3years_samesex.csv"
-)
-TWINS_X_URL = (
-    "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/TWINS/twin_pairs_X_3years_samesex.csv"
-)
+IHDP_URL = "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/IHDP/csv/ihdp_npci_1.csv"
+TWINS_T_URL = "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/TWINS/twin_pairs_T_3years_samesex.csv"
+TWINS_Y_URL = "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/TWINS/twin_pairs_Y_3years_samesex.csv"
+TWINS_X_URL = "https://raw.githubusercontent.com/AMLab-Amsterdam/CEVAE/master/datasets/TWINS/twin_pairs_X_3years_samesex.csv"
 
 
 def _download_csv(url: str, dest: Path, timeout: int = 30) -> Path:
@@ -128,12 +119,14 @@ def prepare_twins(golden_dir: Path = DEFAULT_GOLDEN_DIR, max_rows: int = 2000) -
     treatment = rng.binomial(1, np.clip(propensity, 0.1, 0.9))
     y_factual = np.where(treatment == 1, y1.values, y0.values)
 
-    out_df = pd.DataFrame({
-        "treatment": treatment.astype(int),
-        "y_factual": y_factual.astype(float),
-        "y0": y0.values.astype(float),
-        "y1": y1.values.astype(float),
-    })
+    out_df = pd.DataFrame(
+        {
+            "treatment": treatment.astype(int),
+            "y_factual": y_factual.astype(float),
+            "y0": y0.values.astype(float),
+            "y1": y1.values.astype(float),
+        }
+    )
     # Prefix covariates cleanly (keep up to 15 compact covariates)
     selected_covs = list(cov_df.columns[:15])
     for col in selected_covs:

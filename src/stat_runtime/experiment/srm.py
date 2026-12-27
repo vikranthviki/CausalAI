@@ -5,7 +5,7 @@ Returns structured measurements, never verdicts.
 """
 
 from typing import Any, Dict, List, Optional
-import numpy as np
+
 from scipy import stats
 
 
@@ -45,11 +45,11 @@ def check_srm(
         else:
             variant_names = [f"variant_{i}" for i in range(k)]
 
-    observed_proportions = [c / total_observed if total_observed > 0 else 0.0 for c in observed_counts]
+    observed_proportions = [
+        c / total_observed if total_observed > 0 else 0.0 for c in observed_counts
+    ]
 
-    sample_counts_dict = {
-        name: int(count) for name, count in zip(variant_names, observed_counts)
-    }
+    sample_counts_dict = {name: int(count) for name, count in zip(variant_names, observed_counts)}
 
     return {
         "tool": "check_srm",

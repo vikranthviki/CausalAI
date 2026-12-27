@@ -1,6 +1,5 @@
 """Unit tests for Sample Ratio Mismatch (SRM) diagnostic."""
 
-import pytest
 from stat_runtime.experiment.srm import check_srm
 
 

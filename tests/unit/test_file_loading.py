@@ -3,9 +3,6 @@
 import json
 import os
 import tempfile
-import numpy as np
-import pandas as pd
-import pytest
 
 from causal_agent.data.duckdb_source import DuckDBSource
 
@@ -73,11 +70,13 @@ def test_duckdb_load_records():
 def test_duckdb_load_json():
     """Verify loading JSON array strings directly into DuckDB."""
     db = DuckDBSource(":memory:")
-    json_data = json.dumps([
-        {"country": "US", "conversion": 0.12},
-        {"country": "CA", "conversion": 0.09},
-        {"country": "UK", "conversion": 0.14},
-    ])
+    json_data = json.dumps(
+        [
+            {"country": "US", "conversion": 0.12},
+            {"country": "CA", "conversion": 0.09},
+            {"country": "UK", "conversion": 0.14},
+        ]
+    )
     table_name = db.load_json(json_data, table_name="json_conversion")
     assert table_name == "json_conversion"
     df = db.get_table_data(table_name)
@@ -89,6 +88,7 @@ def test_duckdb_load_json():
 def test_duckdb_attach_sqlite():
     """Verify attaching an external SQLite database into DuckDB."""
     import sqlite3
+
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
         sqlite_path = f.name
 
@@ -109,4 +109,3 @@ def test_duckdb_attach_sqlite():
     finally:
         if os.path.exists(sqlite_path):
             os.remove(sqlite_path)
-

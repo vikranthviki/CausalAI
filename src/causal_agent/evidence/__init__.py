@@ -1,9 +1,9 @@
 """Evidence state representation module."""
 
 from causal_agent.evidence.state import (
+    EstimateItem,
     EvidenceItem,
     EvidenceState,
-    EstimateItem,
 )
 
 __all__ = [

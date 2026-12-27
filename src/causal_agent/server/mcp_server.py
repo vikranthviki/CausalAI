@@ -8,17 +8,17 @@ Rule (§3, §8, & §10 Phase 6 of plan.md):
 - Uses FastMCP for clean tool definition and transport handling.
 """
 
-from typing import Any, Dict, List, Optional
 import json
 import os
+from typing import Any, Dict, List, Optional
+
+from fastmcp import FastMCP
 
 from causal_agent.data.base import DataSource
 from causal_agent.data.duckdb_source import DuckDBSource
 from causal_agent.decision.engine import DecisionEngine
 from causal_agent.planner.deterministic import DeterministicPlanner
 from stat_runtime.data.profiling import detect_analysis_context, profile_column
-
-from fastmcp import FastMCP
 
 
 class CausalMCPServer:
@@ -29,9 +29,13 @@ class CausalMCPServer:
     """
 
     def __init__(self, data_source: Optional[DataSource] = None):
-        default_db = "causal_decision_agent.db" if os.path.exists("causal_decision_agent.db") else ":memory:"
-        self.db = data_source if data_source is not None else DuckDBSource(
-            os.environ.get("CAUSAL_DB_PATH", default_db)
+        default_db = (
+            "causal_decision_agent.db" if os.path.exists("causal_decision_agent.db") else ":memory:"
+        )
+        self.db = (
+            data_source
+            if data_source is not None
+            else DuckDBSource(os.environ.get("CAUSAL_DB_PATH", default_db))
         )
         self.planner = DeterministicPlanner()
         self.decision_engine = DecisionEngine()
@@ -297,9 +301,16 @@ def analyze_question(
     """
     return json.dumps(
         get_backend().analyze_question(
-            question, table_name, file_path, data_json, data_records, outcome, treatment,
+            question,
+            table_name,
+            file_path,
+            data_json,
+            data_records,
+            outcome,
+            treatment,
         ),
-        indent=2, default=str,
+        indent=2,
+        default=str,
     )
 
 
@@ -334,7 +345,8 @@ def profile_data(
     """
     return json.dumps(
         get_backend().profile_data(table_name, file_path, data_json, data_records),
-        indent=2, default=str,
+        indent=2,
+        default=str,
     )
 
 
@@ -381,9 +393,19 @@ def estimate_causal_effect(
     """
     return json.dumps(
         get_backend().estimate_causal_effect(
-            treatment, outcome, table_name, file_path, data_json, data_records, method, covariates, time_col, unit_col,
+            treatment,
+            outcome,
+            table_name,
+            file_path,
+            data_json,
+            data_records,
+            method,
+            covariates,
+            time_col,
+            unit_col,
         ),
-        indent=2, default=str,
+        indent=2,
+        default=str,
     )
 
 
@@ -405,11 +427,11 @@ def attach_database(
     """
     return json.dumps(
         get_backend().attach_database(connection_string, db_type, alias),
-        indent=2, default=str,
+        indent=2,
+        default=str,
     )
 
 
 if __name__ == "__main__":
     # Start the FastMCP stdio server
     mcp.run()
-

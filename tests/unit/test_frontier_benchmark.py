@@ -1,7 +1,6 @@
 """Unit tests for the 4-arm Frontier vs. Without-LLM vs. With-MCP benchmark runner."""
 
 import json
-import pytest
 
 from causal_agent.eval.frontier_benchmark import (
     OPENROUTER_CHAT_URL,
@@ -31,34 +30,42 @@ class _MockLLMClient:
                 args = {"sql": "SELECT COUNT(*) AS n FROM experiments"}
             return {
                 "usage": {"prompt_tokens": 100, "completion_tokens": 30},
-                "choices": [{
-                    "message": {
-                        "role": "assistant",
-                        "content": None,
-                        "tool_calls": [{
-                            "id": "call_1",
-                            "type": "function",
-                            "function": {"name": tool_name, "arguments": json.dumps(args)},
-                        }],
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": tool_name, "arguments": json.dumps(args)},
+                                }
+                            ],
+                        }
                     }
-                }],
+                ],
             }
 
         # Final answer
         if has_tool_msg:
             # Grounded answer echoing 0.03
-            content = json.dumps({
-                "verdict": "rollout",
-                "estimated_effect": 0.03,
-                "rationale": "Grounded in tool output.",
-            })
+            content = json.dumps(
+                {
+                    "verdict": "rollout",
+                    "estimated_effect": 0.03,
+                    "rationale": "Grounded in tool output.",
+                }
+            )
         else:
             # Ungrounded llm_only answer with a fabricated number 0.042
-            content = json.dumps({
-                "verdict": "rollout",
-                "estimated_effect": 0.042,
-                "rationale": "Estimated lift 0.042 without tools.",
-            })
+            content = json.dumps(
+                {
+                    "verdict": "rollout",
+                    "estimated_effect": 0.042,
+                    "rationale": "Estimated lift 0.042 without tools.",
+                }
+            )
         return {
             "usage": {"prompt_tokens": 120, "completion_tokens": 40},
             "choices": [{"message": {"role": "assistant", "content": content}}],

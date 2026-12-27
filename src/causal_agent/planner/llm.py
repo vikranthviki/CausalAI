@@ -9,7 +9,8 @@ Rule (§10 Phase 5 of plan.md):
 
 import json
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
+
 import httpx
 
 from causal_agent.data.base import DataSource
@@ -24,16 +25,23 @@ class LLMPlanner(AnalysisPlanner):
     def __init__(self, fallback_planner: Optional[DeterministicPlanner] = None):
         self.fallback = fallback_planner or DeterministicPlanner()
 
-    def plan(self, question: str, data_source: DataSource, experiment_id: Optional[str] = None, table_name: Optional[str] = None, outcome: Optional[str] = None, treatment: Optional[str] = None) -> AnalysisPlan:
+    def plan(
+        self,
+        question: str,
+        data_source: DataSource,
+        experiment_id: Optional[str] = None,
+        table_name: Optional[str] = None,
+        outcome: Optional[str] = None,
+        treatment: Optional[str] = None,
+    ) -> AnalysisPlan:
         """Formulate an analysis plan using an LLM model, with automatic fallback."""
         # 1. Fetch metadata to build context
         exp_df = data_source.query(
-            "SELECT * FROM experiments WHERE experiment_id = $exp_id",
-            {"exp_id": experiment_id}
+            "SELECT * FROM experiments WHERE experiment_id = $exp_id", {"exp_id": experiment_id}
         )
         if exp_df.empty:
             raise ValueError(f"Experiment '{experiment_id}' not found.")
-        
+
         exp_row = exp_df.iloc[0]
         treatment_name = exp_row["treatment"]
         control_name = exp_row["control"]
@@ -46,7 +54,7 @@ class LLMPlanner(AnalysisPlanner):
             JOIN assignments a ON m.user_id = a.user_id
             WHERE a.experiment_id = $exp_id
             """,
-            {"exp_id": experiment_id}
+            {"exp_id": experiment_id},
         )
         all_metrics = metrics_df["metric_name"].tolist() if not metrics_df.empty else ["conversion"]
 
@@ -55,7 +63,12 @@ class LLMPlanner(AnalysisPlanner):
         guardrail_names = [g["metric_name"] for g in guardrail_records]
 
         # Identify candidate covariates
-        covariates = [m for m in all_metrics if m.startswith("cov_") or (m.startswith("pre_") and not m.startswith(f"pre_{all_metrics[0]}"))]
+        covariates = [
+            m
+            for m in all_metrics
+            if m.startswith("cov_")
+            or (m.startswith("pre_") and not m.startswith(f"pre_{all_metrics[0]}"))
+        ]
 
         # Assemble prompt context
         context = {
@@ -66,7 +79,7 @@ class LLMPlanner(AnalysisPlanner):
             "available_metrics": all_metrics,
             "guardrails": guardrail_names,
             "covariates": covariates,
-            "schema_info": data_source.schema()
+            "schema_info": data_source.schema(),
         }
 
         # 2. Try to call LLM if API Key is available
@@ -86,12 +99,19 @@ class LLMPlanner(AnalysisPlanner):
                     pre_experiment_metric=plan_dict.get("pre_experiment_metric"),
                     covariates=plan_dict.get("covariates", covariates),
                 )
-            except Exception as e:
+            except Exception:
                 # Log error and use fallback planner
                 pass
 
         # 3. Fallback to deterministic planner
-        return self.fallback.plan(question, data_source, experiment_id=experiment_id, table_name=table_name, outcome=outcome, treatment=treatment)
+        return self.fallback.plan(
+            question,
+            data_source,
+            experiment_id=experiment_id,
+            table_name=table_name,
+            outcome=outcome,
+            treatment=treatment,
+        )
 
     def execute_plan(self, plan: AnalysisPlan, data_source: DataSource) -> EvidenceState:
         """Execute plan using the statistical runtime."""
@@ -125,7 +145,7 @@ Do NOT include any markdown code blocks, explanations, or comments. Output raw J
             headers = {"Content-Type": "application/json"}
             payload = {
                 "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseMimeType": "application/json"}
+                "generationConfig": {"responseMimeType": "application/json"},
             }
             res = httpx.post(url, json=payload, headers=headers, timeout=10.0)
             res.raise_for_status()
@@ -134,16 +154,11 @@ Do NOT include any markdown code blocks, explanations, or comments. Output raw J
         else:
             # Call OpenAI Chat Completions
             url = "https://api.openai.com/v1/chat/completions"
-            headers = {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json"
-            }
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
             payload = {
                 "model": "gpt-4-turbo",
                 "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "user", "content": prompt}
-                ]
+                "messages": [{"role": "user", "content": prompt}],
             }
             res = httpx.post(url, json=payload, headers=headers, timeout=10.0)
             res.raise_for_status()

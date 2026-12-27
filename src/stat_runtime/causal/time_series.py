@@ -7,7 +7,8 @@ Rule (§5 of plan.md):
 Returns structured measurements, never verdicts.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -46,8 +47,8 @@ def analyze_trend(
         direction = "flat"
 
     # Overall change
-    y_start = float(y[:max(1, len(y) // 10)].mean())
-    y_end = float(y[-max(1, len(y) // 10):].mean())
+    y_start = float(y[: max(1, len(y) // 10)].mean())
+    y_end = float(y[-max(1, len(y) // 10) :].mean())
     pct_change = ((y_end - y_start) / abs(y_start) * 100) if abs(y_start) > 1e-12 else 0.0
 
     return {
@@ -58,7 +59,7 @@ def analyze_trend(
             "n_observations": len(work_df),
             "trend_slope": round(float(slope), 6),
             "trend_intercept": round(float(intercept), 6),
-            "trend_r_squared": round(float(r_value ** 2), 4),
+            "trend_r_squared": round(float(r_value**2), 4),
             "trend_p_value": float(p_value),
             "trend_std_error": round(float(std_err), 6),
             "trend_direction": direction,
@@ -127,15 +128,17 @@ def detect_structural_breaks(
         else:
             break_time_str = str(break_time)
 
-        breaks.append({
-            "index": best_idx,
-            "time_value": break_time_str,
-            "left_mean": round(left_mean, 4),
-            "right_mean": round(right_mean, 4),
-            "shift": round(shift, 4),
-            "t_statistic": round(best_stat, 4),
-            "p_value": best_pval,
-        })
+        breaks.append(
+            {
+                "index": best_idx,
+                "time_value": break_time_str,
+                "left_mean": round(left_mean, 4),
+                "right_mean": round(right_mean, 4),
+                "shift": round(shift, 4),
+                "t_statistic": round(best_stat, 4),
+                "p_value": best_pval,
+            }
+        )
 
         # Recursively check for a second break in the larger segment
         if best_idx > 2 * min_segment_size:
@@ -153,15 +156,18 @@ def detect_structural_breaks(
                 sub_left_mean = float(left_y[:sub_best_idx].mean())
                 sub_right_mean = float(left_y[sub_best_idx:].mean())
                 sub_break_time = work_df.iloc[sub_best_idx][time_col]
-                breaks.insert(0, {
-                    "index": sub_best_idx,
-                    "time_value": str(sub_break_time),
-                    "left_mean": round(sub_left_mean, 4),
-                    "right_mean": round(sub_right_mean, 4),
-                    "shift": round(float(sub_right_mean - sub_left_mean), 4),
-                    "t_statistic": round(sub_best_stat, 4),
-                    "p_value": sub_best_pval,
-                })
+                breaks.insert(
+                    0,
+                    {
+                        "index": sub_best_idx,
+                        "time_value": str(sub_break_time),
+                        "left_mean": round(sub_left_mean, 4),
+                        "right_mean": round(sub_right_mean, 4),
+                        "shift": round(float(sub_right_mean - sub_left_mean), 4),
+                        "t_statistic": round(sub_best_stat, 4),
+                        "p_value": sub_best_pval,
+                    },
+                )
 
     return {
         "tool": "detect_structural_breaks",

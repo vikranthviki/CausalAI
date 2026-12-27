@@ -1,7 +1,9 @@
 """Unit tests for question-first MCP server interface."""
 
-import pytest
 import json
+
+import pytest
+
 from causal_agent.server.mcp_server import CausalMCPServer, mcp
 
 
@@ -25,7 +27,13 @@ def test_mcp_server_analyze_question(populated_db):
     assert "verdict" in result
     assert "probability_of_positive_effect" in result
     assert "summary" in result
-    assert result["analysis_design"] in ("randomized_experiment", "observational", "panel", "time_series", "descriptive")
+    assert result["analysis_design"] in (
+        "randomized_experiment",
+        "observational",
+        "panel",
+        "time_series",
+        "descriptive",
+    )
 
 
 def test_mcp_server_profile_data(populated_db):
@@ -34,13 +42,16 @@ def test_mcp_server_profile_data(populated_db):
     server = CausalMCPServer(data_source=db)
 
     # Create a simple table
-    import pandas as pd
     import numpy as np
-    df = pd.DataFrame({
-        "date": pd.date_range("2026-01-01", periods=50, freq="D"),
-        "revenue": np.random.randn(50).cumsum() + 100,
-        "user_count": np.random.randint(50, 200, 50),
-    })
+    import pandas as pd
+
+    df = pd.DataFrame(
+        {
+            "date": pd.date_range("2026-01-01", periods=50, freq="D"),
+            "revenue": np.random.randn(50).cumsum() + 100,
+            "user_count": np.random.randint(50, 200, 50),
+        }
+    )
     db.conn.register("test_df", df)
     db.conn.execute("CREATE OR REPLACE TABLE test_revenue AS SELECT * FROM test_df")
     db.conn.unregister("test_df")
@@ -58,18 +69,21 @@ def test_mcp_server_estimate_causal_effect(populated_db):
     server = CausalMCPServer(data_source=db)
 
     # Create observational data
-    import pandas as pd
     import numpy as np
+    import pandas as pd
+
     np.random.seed(42)
     n = 200
     treatment = np.random.binomial(1, 0.5, n)
     covariate = np.random.randn(n)
     outcome = 0.5 * treatment + 0.3 * covariate + np.random.randn(n) * 0.5
-    df = pd.DataFrame({
-        "treatment": treatment,
-        "outcome_value": outcome,
-        "covariate_1": covariate,
-    })
+    df = pd.DataFrame(
+        {
+            "treatment": treatment,
+            "outcome_value": outcome,
+            "covariate_1": covariate,
+        }
+    )
     db.conn.register("obs_df", df)
     db.conn.execute("CREATE OR REPLACE TABLE obs_data AS SELECT * FROM obs_df")
     db.conn.unregister("obs_df")
@@ -89,7 +103,11 @@ def test_mcp_server_streamed_records_analysis():
     server = CausalMCPServer()
     # Mocking rows returned by Snowflake / Postgres MCP query
     streamed_records = [
-        {"user_id": f"u_{i}", "is_treated": i % 2, "revenue": 50.0 + (10.0 if i % 2 == 1 else 0.0) + (i % 5)}
+        {
+            "user_id": f"u_{i}",
+            "is_treated": i % 2,
+            "revenue": 50.0 + (10.0 if i % 2 == 1 else 0.0) + (i % 5),
+        }
         for i in range(100)
     ]
     result = server.analyze_question(
@@ -106,10 +124,9 @@ def test_mcp_server_streamed_records_analysis():
 def test_mcp_server_streamed_json_profiling():
     """Verify MCP server profiles JSON payload directly."""
     server = CausalMCPServer()
-    json_payload = json.dumps([
-        {"ad_spend": 1000 + i * 50, "sales": 5000 + i * 120, "region": "US"}
-        for i in range(30)
-    ])
+    json_payload = json.dumps(
+        [{"ad_spend": 1000 + i * 50, "sales": 5000 + i * 120, "region": "US"} for i in range(30)]
+    )
     result = server.profile_data(data_json=json_payload)
     assert result["total_rows"] == 30
     assert "ad_spend" in result["column_profiles"]
@@ -129,4 +146,3 @@ async def test_fastmcp_registration():
     # Old experiment tools should NOT be registered
     assert "check_experiment_health" not in tool_names
     assert "analyze_experiment" not in tool_names
-

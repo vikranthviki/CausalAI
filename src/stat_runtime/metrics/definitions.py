@@ -4,9 +4,10 @@ Rule (§4 & §5 of plan.md):
 Canonical data model for metrics, windows, aggregations, and guardrails.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
+
 import pandas as pd
 
 
@@ -21,7 +22,7 @@ class AggregationType(str, Enum):
 
 class GuardrailDirection(str, Enum):
     GREATER_THAN = "greater_than"  # Regression if value decreases below threshold
-    LESS_THAN = "less_than"        # Regression if value increases above threshold
+    LESS_THAN = "less_than"  # Regression if value increases above threshold
     MAX_DROP_PCT = "max_drop_pct"  # Regression if relative drop exceeds threshold
     MAX_INCREASE_PCT = "max_increase_pct"
 
@@ -29,6 +30,7 @@ class GuardrailDirection(str, Enum):
 @dataclass
 class MetricDefinition:
     """Definition of a business or experiment metric."""
+
     metric_name: str
     definition: str
     window: str  # e.g., "7d", "14d", "30d"
@@ -40,6 +42,7 @@ class MetricDefinition:
 @dataclass
 class GuardrailRule:
     """Guardrail rule attached to an experiment or business metric."""
+
     experiment_id: str
     metric_name: str
     direction: GuardrailDirection
@@ -56,12 +59,22 @@ def compute_metric_aggregate(
     """Compute aggregated metric values per group or overall."""
     if group_col and group_col in df.columns:
         if agg_type == AggregationType.MEAN or agg_type == AggregationType.RATE:
-            grouped = df.groupby(group_col)[metric_col].agg(["mean", "std", "count"]).to_dict(orient="index")
+            grouped = (
+                df.groupby(group_col)[metric_col]
+                .agg(["mean", "std", "count"])
+                .to_dict(orient="index")
+            )
         elif agg_type == AggregationType.SUM:
-            grouped = df.groupby(group_col)[metric_col].agg(["sum", "count"]).to_dict(orient="index")
+            grouped = (
+                df.groupby(group_col)[metric_col].agg(["sum", "count"]).to_dict(orient="index")
+            )
         else:
             grouped = df.groupby(group_col)[metric_col].agg(["count"]).to_dict(orient="index")
         return {"metric": metric_col, "aggregation": agg_type.value, "grouped": grouped}
     else:
-        val = float(df[metric_col].mean()) if agg_type in [AggregationType.MEAN, AggregationType.RATE] else float(df[metric_col].sum())
+        val = (
+            float(df[metric_col].mean())
+            if agg_type in [AggregationType.MEAN, AggregationType.RATE]
+            else float(df[metric_col].sum())
+        )
         return {"metric": metric_col, "aggregation": agg_type.value, "value": val, "n": len(df)}

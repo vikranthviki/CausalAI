@@ -1,12 +1,11 @@
-from typing import Any, Dict, List, Optional
 import json
-import os
 from pathlib import Path
+from typing import Any, Dict, List, Optional
+
 import duckdb
 import pandas as pd
 
 from causal_agent.data.base import DataSource
-
 
 CANONICAL_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS experiments (
@@ -77,7 +76,7 @@ class DuckDBSource(DataSource):
                 "columns": [
                     {"name": row["column_name"], "type": row["column_type"]}
                     for _, row in df.iterrows()
-                ]
+                ],
             }
         else:
             tables_df = self.conn.execute("SHOW TABLES").df()
@@ -140,7 +139,7 @@ class DuckDBSource(DataSource):
         df = pd.DataFrame(records)
         name = table_name or f"mcp_streamed_data_{int(pd.Timestamp.now().timestamp() * 1000)}"
         self.conn.register("temp_stream_df", df)
-        self.conn.execute(f"CREATE OR REPLACE TABLE \"{name}\" AS SELECT * FROM temp_stream_df")
+        self.conn.execute(f'CREATE OR REPLACE TABLE "{name}" AS SELECT * FROM temp_stream_df')
         self.conn.unregister("temp_stream_df")
         return name
 
@@ -201,7 +200,7 @@ class DuckDBSource(DataSource):
 
     def get_table_data(self, table_name: str) -> pd.DataFrame:
         """Return full table contents as a DataFrame."""
-        return self.conn.execute(f"SELECT * FROM \"{table_name}\"").df()
+        return self.conn.execute(f'SELECT * FROM "{table_name}"').df()
 
     def list_tables(self) -> List[str]:
         """List all available table names."""
@@ -232,7 +231,9 @@ class DuckDBSource(DataSource):
         ) m ON a.user_id = m.user_id
         WHERE a.experiment_id = $experiment_id
         """
-        return self.conn.execute(sql, {"experiment_id": experiment_id, "metric_name": metric_name}).df()
+        return self.conn.execute(
+            sql, {"experiment_id": experiment_id, "metric_name": metric_name}
+        ).df()
 
     def get_guardrails(self, experiment_id: str) -> List[Dict[str, Any]]:
         """Fetch guardrail configurations for an experiment."""

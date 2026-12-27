@@ -1,8 +1,8 @@
 """Unit tests for A/B test estimation."""
 
-import pytest
-import numpy as np
 import pandas as pd
+import pytest
+
 from stat_runtime.experiment.ab_test import estimate_ab_test
 
 

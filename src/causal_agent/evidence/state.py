@@ -5,15 +5,18 @@ Do NOT build a hypothesis-probability or multi-candidate scoring framework in v1
 Use a plain object with findings, warnings, unresolved, estimates, rejected_methods, and provenance.
 """
 
-from dataclasses import asdict, dataclass, field
 import json
+from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
 
 @dataclass
 class EvidenceItem:
     """An individual piece of structured evidence (finding, warning, or unresolved question)."""
-    category: str  # "srm" | "balance" | "primary_effect" | "guardrail" | "diagnostics" | "data_quality"
+
+    category: (
+        str  # "srm" | "balance" | "primary_effect" | "guardrail" | "diagnostics" | "data_quality"
+    )
     text: str
     measurement: Optional[Dict[str, Any]] = None
     level: str = "info"  # "info" | "warning" | "blocker"
@@ -22,6 +25,7 @@ class EvidenceItem:
 @dataclass
 class EstimateItem:
     """Estimated treatment effect with statistical rigor."""
+
     metric_name: str
     effect: float
     ci_low: float
@@ -36,6 +40,7 @@ class EstimateItem:
 @dataclass
 class EvidenceState:
     """The central evidence state tracking all measurements, warnings, and findings."""
+
     question: str
     design: str = "randomized_experiment"  # "randomized_experiment" | "panel" | "observational"
     findings: List[str] = field(default_factory=list)

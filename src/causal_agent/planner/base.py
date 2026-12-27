@@ -7,10 +7,10 @@ Generalized to support both experiment-based and general data-based questions.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
-from causal_agent.evidence.state import EvidenceState
 from causal_agent.data.base import DataSource
+from causal_agent.evidence.state import EvidenceState
 
 
 @dataclass
@@ -21,8 +21,11 @@ class AnalysisPlan:
     When experiment_id is set, the plan routes through experiment-specific pipelines.
     When table_name is set, the plan works with arbitrary data via profiling + auto-detection.
     """
+
     question: str
-    design: str = "descriptive"  # "randomized_experiment" | "panel" | "observational" | "time_series" | "descriptive"
+    design: str = (
+        "descriptive"  # "randomized_experiment" | "panel" | "observational" | "time_series" | "descriptive"
+    )
     estimand: str = "ATE"
 
     # Data source identification (at least one should be set)

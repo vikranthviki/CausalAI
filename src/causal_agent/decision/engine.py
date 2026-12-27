@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-import numpy as np
 from scipy import stats as scipy_stats
 
 from causal_agent.evidence.state import EvidenceState
@@ -33,6 +32,7 @@ class DecisionVerdict(str, Enum):
 @dataclass
 class DecisionResult:
     """The final evidence-backed decision."""
+
     verdict: DecisionVerdict
     confidence: str  # "high" | "medium" | "low"
     primary_metric_effect: Optional[Dict[str, Any]]
@@ -115,17 +115,25 @@ class DecisionEngine:
             elif "simpson" in w_lower or "confound" in w_lower or "paradox" in w_lower:
                 has_simpsons_or_confounding = True
                 reasons.append(f"Structural paradox/confounding: {w}")
-            elif "guardrail" in w_lower or ((
-                "retention" in w_lower or "refund" in w_lower or "latency" in w_lower
-            ) and (
-                "declined" in w_lower or "drop" in w_lower or "negative" in w_lower or "regression" in w_lower
-            )):
+            elif "guardrail" in w_lower or (
+                ("retention" in w_lower or "refund" in w_lower or "latency" in w_lower)
+                and (
+                    "declined" in w_lower
+                    or "drop" in w_lower
+                    or "negative" in w_lower
+                    or "regression" in w_lower
+                )
+            ):
                 has_guardrail_regression = True
                 reasons.append(f"Guardrail violation: {w}")
             elif "multiple testing" in w_lower or "fdr" in w_lower:
                 has_fdr_multiple_testing_violation = True
                 reasons.append(f"Multiple testing false discovery alert: {w}")
-            elif "underpowered" in w_lower or "insufficient sample" in w_lower or "low power" in w_lower:
+            elif (
+                "underpowered" in w_lower
+                or "insufficient sample" in w_lower
+                or "low power" in w_lower
+            ):
                 has_underpowered_issue = True
                 reasons.append(f"Power/sample size warning: {w}")
 
@@ -180,7 +188,10 @@ class DecisionEngine:
                 verdict=DecisionVerdict.INVESTIGATE,
                 confidence="high",
                 primary_metric_effect=primary_est,
-                guardrail_status={"has_regression": has_guardrail_regression, "details": guardrail_estimates},
+                guardrail_status={
+                    "has_regression": has_guardrail_regression,
+                    "details": guardrail_estimates,
+                },
                 diagnostics_passed=False,
                 summary="Experiment health diagnostics failed. Recommending INVESTIGATE before any rollout.",
                 reasons=reasons,
@@ -204,7 +215,9 @@ class DecisionEngine:
 
         # Priority 3: Negative primary metric → HOLD
         if is_primary_negative_and_sig:
-            reasons.append(f"Primary metric statistically significant negative effect: {primary_est.get('effect')}")
+            reasons.append(
+                f"Primary metric statistically significant negative effect: {primary_est.get('effect')}"
+            )
             return DecisionResult(
                 verdict=DecisionVerdict.HOLD,
                 confidence="high",
@@ -218,9 +231,15 @@ class DecisionEngine:
             )
 
         # Priority 4: Inconclusive → INVESTIGATE
-        if has_fdr_multiple_testing_violation or has_underpowered_issue or (primary_est and not is_primary_positive_and_sig):
+        if (
+            has_fdr_multiple_testing_violation
+            or has_underpowered_issue
+            or (primary_est and not is_primary_positive_and_sig)
+        ):
             if primary_est:
-                reasons.append(f"Primary metric not statistically significant (p = {primary_est.get('p_value'):.4f} >= {self.alpha})")
+                reasons.append(
+                    f"Primary metric not statistically significant (p = {primary_est.get('p_value'):.4f} >= {self.alpha})"
+                )
             return DecisionResult(
                 verdict=DecisionVerdict.INVESTIGATE,
                 confidence="medium",
@@ -235,7 +254,9 @@ class DecisionEngine:
 
         # Priority 5: Positive + green → ROLLOUT
         if is_primary_positive_and_sig and not has_guardrail_regression:
-            reasons.append(f"Primary metric showed statistically significant positive lift: +{primary_est.get('effect')} (p={primary_est.get('p_value'):.4f})")
+            reasons.append(
+                f"Primary metric showed statistically significant positive lift: +{primary_est.get('effect')} (p={primary_est.get('p_value'):.4f})"
+            )
             return DecisionResult(
                 verdict=DecisionVerdict.ROLLOUT,
                 confidence="high",
@@ -320,13 +341,17 @@ class DecisionEngine:
 
         # Add method-specific caveats
         if method == "Double_Machine_Learning":
-            caveats.append("Observational estimate via Double Machine Learning — not based on a randomized experiment")
+            caveats.append(
+                "Observational estimate via Double Machine Learning — not based on a randomized experiment"
+            )
             caveats.append("Unmeasured confounders may bias the estimate")
         elif method == "Difference_in_Differences":
             caveats.append("DiD estimate — relies on parallel trends assumption")
         elif method == "Welch_t_test":
             # If data was auto-detected as experiment, note the assumption
-            caveats.append("Treatment effect estimated via Welch t-test — assumes data contains valid randomized assignment")
+            caveats.append(
+                "Treatment effect estimated via Welch t-test — assumes data contains valid randomized assignment"
+            )
 
         # Check for refutation failures
         has_refutation_failure = any("refutation failed" in w.lower() for w in evidence.warnings)
@@ -338,11 +363,15 @@ class DecisionEngine:
             verdict = DecisionVerdict.INCONCLUSIVE
             confidence = "low"
             reasons.append("Refutation diagnostics suggest the causal estimate may not be reliable")
-            summary = f"Causal estimate ({effect:+.4f}) is INCONCLUSIVE due to failed refutation checks."
+            summary = (
+                f"Causal estimate ({effect:+.4f}) is INCONCLUSIVE due to failed refutation checks."
+            )
         elif p_value < self.alpha and effect > 0:
             verdict = DecisionVerdict.LIKELY_POSITIVE
             confidence = "high" if p_value < 0.01 else "medium"
-            reasons.append(f"Statistically significant positive effect: {effect:+.4f} (p={p_value:.4f})")
+            reasons.append(
+                f"Statistically significant positive effect: {effect:+.4f} (p={p_value:.4f})"
+            )
             summary = (
                 f"Evidence suggests a POSITIVE effect of {effect:+.4f} "
                 f"(95% CI: [{primary_est.get('ci_low', '?')}, {primary_est.get('ci_high', '?')}], "
@@ -352,7 +381,9 @@ class DecisionEngine:
         elif p_value < self.alpha and effect < 0:
             verdict = DecisionVerdict.LIKELY_NEGATIVE
             confidence = "high" if p_value < 0.01 else "medium"
-            reasons.append(f"Statistically significant negative effect: {effect:+.4f} (p={p_value:.4f})")
+            reasons.append(
+                f"Statistically significant negative effect: {effect:+.4f} (p={p_value:.4f})"
+            )
             summary = (
                 f"Evidence suggests a NEGATIVE effect of {effect:+.4f} "
                 f"(95% CI: [{primary_est.get('ci_low', '?')}, {primary_est.get('ci_high', '?')}], "
@@ -362,7 +393,9 @@ class DecisionEngine:
         else:
             verdict = DecisionVerdict.INCONCLUSIVE
             confidence = "low"
-            reasons.append(f"Effect not statistically significant (effect={effect:+.4f}, p={p_value:.4f})")
+            reasons.append(
+                f"Effect not statistically significant (effect={effect:+.4f}, p={p_value:.4f})"
+            )
             summary = (
                 f"Effect estimate of {effect:+.4f} is NOT statistically significant (p={p_value:.4f}). "
                 f"Insufficient evidence to make a directional claim."

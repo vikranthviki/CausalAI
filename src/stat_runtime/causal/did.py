@@ -6,7 +6,7 @@ Returns structured measurements, never verdicts.
 """
 
 from typing import Any, Dict, List, Optional
-import numpy as np
+
 import pandas as pd
 import statsmodels.formula.api as smf
 
@@ -15,7 +15,7 @@ def estimate_did(
     df: pd.DataFrame,
     outcome_col: str,
     treatment_group_col: str,  # 1 if in treatment group, 0 if in control group
-    post_period_col: str,      # 1 if post-intervention, 0 if pre-intervention
+    post_period_col: str,  # 1 if post-intervention, 0 if pre-intervention
     unit_id_col: Optional[str] = None,
     covariates: Optional[List[str]] = None,
     alpha: float = 0.05,

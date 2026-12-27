@@ -1,8 +1,8 @@
 """Unit tests for Difference-in-Differences (DiD) estimation."""
 
-import pytest
 import numpy as np
 import pandas as pd
+
 from stat_runtime.causal.did import estimate_did
 
 
@@ -21,12 +21,14 @@ def test_did_estimation_clean():
     noise = rng.normal(0, 1.0, size=n)
     y = 10.0 + 2.0 * group + 3.0 * post + true_tau * (group * post) + noise
 
-    df = pd.DataFrame({
-        "user_id": [f"u_{i}" for i in range(n)],
-        "outcome": y,
-        "is_treatment_group": group,
-        "is_post_period": post,
-    })
+    df = pd.DataFrame(
+        {
+            "user_id": [f"u_{i}" for i in range(n)],
+            "outcome": y,
+            "is_treatment_group": group,
+            "is_post_period": post,
+        }
+    )
 
     res = estimate_did(
         df=df,
