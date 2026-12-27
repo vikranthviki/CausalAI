@@ -391,6 +391,9 @@ class DeterministicPlanner(AnalysisPlanner):
             )
 
         # 4. Evaluate Guardrail Metrics
+        guardrail_meta = {
+            g["metric_name"]: g for g in data_source.get_guardrails(plan.experiment_id)
+        }
         for g_name in plan.guardrails:
             g_data = data_source.get_experiment_data(plan.experiment_id, g_name)
             if not g_data.empty:
@@ -404,6 +407,15 @@ class DeterministicPlanner(AnalysisPlanner):
                 provenance.record_tool_call("estimate_guardrail", {"metric": g_name}, g_res)
                 g_eff = g_res["result"]["effect"]
                 g_pval = g_res["result"]["p_value"]
+                g_cfg = guardrail_meta.get(g_name, {})
+                direction = g_cfg.get("direction", "max_drop_pct")
+                threshold = float(g_cfg.get("threshold", 0.0))
+
+                if direction == "max_increase":
+                    violated = (g_eff > threshold) and (g_pval < 0.05)
+                else:
+                    violated = (g_eff < 0) and (g_pval < 0.05)
+
                 g_est_item = {
                     "metric_name": g_name,
                     "effect": g_eff,
@@ -412,12 +424,15 @@ class DeterministicPlanner(AnalysisPlanner):
                     "p_value": g_pval,
                     "method": "Welch_t_test",
                     "is_guardrail": True,
+                    "direction": direction,
+                    "guardrail_violated": violated,
                 }
                 estimates_to_evaluate.append(g_est_item)
 
-                if g_eff < 0 and g_pval < 0.05:
+                if violated:
+                    verb = "increased" if direction == "max_increase" else "declined"
                     evidence.add_warning(
-                        f"{g_name} declined {abs(g_eff)*100:.2f}pp (statistically significant drop, p={g_pval:.4f})"
+                        f"Guardrail {g_name} {verb} {abs(g_eff)*100:.2f}pp (statistically significant regression, p={g_pval:.4f})"
                     )
                 else:
                     evidence.add_finding(f"guardrail {g_name} acceptable (effect: {g_eff*100:+.2f}pp)")
@@ -824,13 +839,47 @@ class DeterministicPlanner(AnalysisPlanner):
             evidence.add_finding(f"observational design: DML analysis on '{outcome_col}' with treatment '{treatment_col}'")
 
             work_df = df.copy()
+            # Coerce common dirty string nulls
+            work_df.replace(["N/A", "NA", "null", "NULL", "None", ""], np.nan, inplace=True)
+            for col in work_df.columns:
+                if pd.api.types.is_object_dtype(work_df[col]) or pd.api.types.is_string_dtype(work_df[col]):
+                    parsed = pd.to_numeric(work_df[col], errors="coerce")
+                    non_null = work_df[col].notna().sum()
+                    if non_null > 0 and parsed.notna().sum() / non_null >= 0.8:
+                        work_df[col] = parsed
+
             # Ensure treatment is numeric
             if not pd.api.types.is_numeric_dtype(work_df[treatment_col]):
                 unique_vals = sorted(work_df[treatment_col].dropna().unique())
                 if len(unique_vals) == 2:
                     work_df[treatment_col] = work_df[treatment_col].map({unique_vals[0]: 0, unique_vals[1]: 1})
 
-            valid_covs = [c for c in plan.covariates if c in work_df.columns and pd.api.types.is_numeric_dtype(work_df[c])]
+            # Flag extreme outliers in outcome (> 6 std from median)
+            out_clean = pd.to_numeric(work_df[outcome_col], errors="coerce").dropna()
+            if len(out_clean) >= 20:
+                q1, q3 = float(out_clean.quantile(0.25)), float(out_clean.quantile(0.75))
+                iqr = q3 - q1
+                if iqr > 0:
+                    n_outliers = int(((out_clean < q1 - 5.0 * iqr) | (out_clean > q3 + 5.0 * iqr)).sum())
+                    if n_outliers > 0:
+                        evidence.add_warning(
+                            f"Heavy-tailed outliers detected in '{outcome_col}': {n_outliers} extreme values (>5x IQR)."
+                        )
+
+            numeric_covs = [c for c in plan.covariates if c in work_df.columns and pd.api.types.is_numeric_dtype(work_df[c])]
+            cat_covs = [
+                c for c in plan.covariates
+                if c in work_df.columns and not pd.api.types.is_numeric_dtype(work_df[c]) and work_df[c].nunique(dropna=True) <= 10
+            ]
+            if cat_covs:
+                dummies = pd.get_dummies(work_df[cat_covs], drop_first=True, dtype=float)
+                work_df = pd.concat([work_df, dummies], axis=1)
+                numeric_covs.extend(list(dummies.columns))
+                evidence.add_finding(f"encoded categorical confounders: {', '.join(cat_covs)}")
+            valid_covs = [
+                c for c in dict.fromkeys(numeric_covs)
+                if c not in (treatment_col, outcome_col)
+            ]
 
             if valid_covs:
                 # Profile confounders

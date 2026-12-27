@@ -374,7 +374,17 @@ def detect_analysis_context(df, question=None):
         elif m["is_high_cardinality_text"] and col not in identifier_columns:
             excluded_columns[col] = f"High cardinality free text ({unique_pct:.1f}% unique non-categorical strings)"
 
-    # Step 8: Confounders (must not be assigned to treatment/outcome/time/unit or excluded)
+    # Step 8: question-driven boost (before assigning confounders)
+    if question:
+        q_lower = question.lower()
+        bumped = False
+        for col in df.columns:
+            if col.lower() in q_lower:
+                o_sc[col] = o_sc.get(col, 0) + 20.0; bumped = True
+        if bumped:
+            outcome_candidates = sorted([c for c in df.columns if o_sc[c] > -100], key=o_sc.__getitem__, reverse=True)
+
+    # Confounders (must not be assigned to treatment/outcome/time/unit or excluded)
     primary_outcome = outcome_candidates[0] if outcome_candidates else None
     assigned = set(
         treatment_candidates[:1]
@@ -386,26 +396,51 @@ def detect_analysis_context(df, question=None):
     confounder_candidates = [
         c for c in df.columns
         if c not in assigned
-        and col_meta[c]["is_num"]
         and not col_meta[c]["is_sequential_id"]
-        and col_meta[c]["has_variance"]
+        and (
+            (col_meta[c]["is_num"] and col_meta[c]["has_variance"])
+            or col_meta[c]["is_group_col"]
+        )
     ]
 
-    # Step 8: question-driven boost
-    if question:
-        q_lower = question.lower()
-        bumped = False
-        for col in df.columns:
-            if col.lower() in q_lower:
-                o_sc[col] = o_sc.get(col, 0) + 20.0; bumped = True
-        if bumped:
-            outcome_candidates = sorted([c for c in df.columns if o_sc[c] > -100], key=o_sc.__getitem__, reverse=True)
+    # Helper: detect observational confounding via pre-treatment covariate imbalance (max |SMD| or prop diff)
+    max_cov_smd = 0.0
+    if has_experiment_structure and data_type == "cross_sectional" and best_treatment_col and confounder_candidates:
+        t_series = df[best_treatment_col]
+        t_vals = [v for v in t_series.dropna().unique()]
+        if len(t_vals) == 2:
+            mask_c = t_series == t_vals[0]
+            mask_t = t_series == t_vals[1]
+            for cov in confounder_candidates:
+                if col_meta[cov]["is_num"]:
+                    vc = pd.to_numeric(df.loc[mask_c, cov], errors="coerce").dropna()
+                    vt = pd.to_numeric(df.loc[mask_t, cov], errors="coerce").dropna()
+                    if len(vc) >= 5 and len(vt) >= 5:
+                        pooled_std = float(np.sqrt((vc.var(ddof=1) + vt.var(ddof=1)) / 2.0))
+                        if pooled_std > 1e-9:
+                            smd = abs(float(vt.mean() - vc.mean())) / pooled_std
+                            max_cov_smd = max(max_cov_smd, smd)
+                elif col_meta[cov]["is_group_col"]:
+                    pc = df.loc[mask_c, cov].value_counts(normalize=True)
+                    pt = df.loc[mask_t, cov].value_counts(normalize=True)
+                    cats = set(pc.index).union(pt.index)
+                    max_diff = max(abs(float(pt.get(k, 0.0)) - float(pc.get(k, 0.0))) for k in cats)
+                    # Convert proportion difference to approximate SMD scale (2*diff)
+                    max_cov_smd = max(max_cov_smd, 2.0 * max_diff)
 
     # Step 9: context routing
     context, feasible_methods, warnings = "descriptive", ["descriptive_stats"], []
-    if   has_experiment_structure and data_type == "cross_sectional":
-        context, feasible_methods = "experiment", ["ab_test", "welch_t_test"]
-        if confounder_candidates: feasible_methods.append("dml")
+    q_forces_obs = bool(question and any(k in question.lower() for k in ["observational", "confound", "dml"]))
+    if has_experiment_structure and data_type == "cross_sectional":
+        if max_cov_smd > 0.15 or q_forces_obs:
+            context, feasible_methods = "observational", ["dml", "dml_with_covariates"]
+            warnings.append(
+                f"Covariate imbalance detected (max |SMD|={max_cov_smd:.2f}) -- routing cross-sectional data to DML observational adjustment."
+            )
+        else:
+            context, feasible_methods = "experiment", ["ab_test", "welch_t_test"]
+            if confounder_candidates:
+                feasible_methods.append("dml")
     elif has_experiment_structure and data_type == "panel":
         context, feasible_methods = "panel_did", ["did", "panel_regression"]
         if confounder_candidates: feasible_methods.append("dml")

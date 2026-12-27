@@ -138,7 +138,9 @@ class DecisionEngine:
                 guardrail_estimates.append(est)
                 g_eff = float(est.get("effect", 0.0))
                 g_pval = float(est.get("p_value", 1.0))
-                if g_eff < 0 and g_pval < self.alpha:
+                if est.get("guardrail_violated", False) or (
+                    g_eff < 0 and g_pval < self.alpha and est.get("direction") != "max_increase"
+                ):
                     has_guardrail_regression = True
             elif primary_est is None:
                 primary_est = est

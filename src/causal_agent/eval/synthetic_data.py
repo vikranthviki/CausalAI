@@ -69,6 +69,8 @@ def generate_benchmark_scenarios(
         missing_rate_ctrl: float = 0.0,
         missing_rate_treat: float = 0.0,
         pre_metric_corr: Optional[float] = None,
+        primary_metric_name: str = "conversion",
+        continuous_primary_params: Optional[Tuple[float, float, float, float]] = None,
     ):
         exp_records.append({
             "experiment_id": exp_id,
@@ -91,15 +93,19 @@ def generate_benchmark_scenarios(
             if rng.random() < missing_rate_ctrl:
                 metric_records.append({
                     "user_id": uid,
-                    "metric_name": "conversion",
+                    "metric_name": primary_metric_name,
                     "metric_value": -999.0,
                     "timestamp": base_date + timedelta(days=1),
                 })
             else:
-                conv = float(rng.binomial(1, max(0.0, min(1.0, ctrl_conv_rate))))
+                if continuous_primary_params is not None:
+                    c_mean, c_std, _, _ = continuous_primary_params
+                    conv = float(rng.normal(c_mean, c_std))
+                else:
+                    conv = float(rng.binomial(1, max(0.0, min(1.0, ctrl_conv_rate))))
                 metric_records.append({
                     "user_id": uid,
-                    "metric_name": "conversion",
+                    "metric_name": primary_metric_name,
                     "metric_value": conv,
                     "timestamp": base_date + timedelta(days=1),
                 })
@@ -108,7 +114,7 @@ def generate_benchmark_scenarios(
                 pre_val = float(rng.normal(10.0, 2.0))
                 metric_records.append({
                     "user_id": uid,
-                    "metric_name": "pre_conversion",
+                    "metric_name": f"pre_{primary_metric_name}",
                     "metric_value": pre_val,
                     "timestamp": base_date - timedelta(days=7),
                 })
@@ -144,15 +150,19 @@ def generate_benchmark_scenarios(
             if rng.random() < missing_rate_treat:
                 metric_records.append({
                     "user_id": uid,
-                    "metric_name": "conversion",
+                    "metric_name": primary_metric_name,
                     "metric_value": -999.0,
                     "timestamp": base_date + timedelta(days=1),
                 })
             else:
-                conv = float(rng.binomial(1, max(0.0, min(1.0, treat_conv_rate))))
+                if continuous_primary_params is not None:
+                    _, _, t_mean, t_std = continuous_primary_params
+                    conv = float(rng.normal(t_mean, t_std))
+                else:
+                    conv = float(rng.binomial(1, max(0.0, min(1.0, treat_conv_rate))))
                 metric_records.append({
                     "user_id": uid,
-                    "metric_name": "conversion",
+                    "metric_name": primary_metric_name,
                     "metric_value": conv,
                     "timestamp": base_date + timedelta(days=1),
                 })
@@ -161,7 +171,7 @@ def generate_benchmark_scenarios(
                 pre_val = float(rng.normal(10.0, 2.0))
                 metric_records.append({
                     "user_id": uid,
-                    "metric_name": "pre_conversion",
+                    "metric_name": f"pre_{primary_metric_name}",
                     "metric_value": pre_val,
                     "timestamp": base_date - timedelta(days=7),
                 })
@@ -641,6 +651,507 @@ def generate_benchmark_scenarios(
         description="Observational data where unadjusted correlation looks positive but DML controls for tenure to reveal zero causal effect.",
         expected_decision="investigate",
         injected_primary_effect=0.0,
+        expected_diagnostics_pass=True,
+        category="observational_dml",
+    ))
+
+    # --- Scenario 17: Clean Large-N Subtle Win -> ROLLOUT ---
+    _create_experiment("exp_17_clean_subtle_win", "Subtle Ranking Boost", 10000, 10000, 0.120, 0.135)
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_17",
+        experiment_id="exp_17_clean_subtle_win",
+        name="Clean Large-N Subtle Win",
+        description="Large randomized experiment (20,000 users) detecting a clean +1.5pp conversion lift.",
+        expected_decision="rollout",
+        injected_primary_effect=0.015,
+        expected_diagnostics_pass=True,
+        category="clean",
+    ))
+
+    # --- Scenario 18: Clean Continuous Revenue Win -> ROLLOUT ---
+    _create_experiment(
+        "exp_18_clean_rev_win",
+        "Dynamic Pricing Bundle Win",
+        3000,
+        3000,
+        0.0,
+        0.0,
+        primary_metric_name="revenue_per_user",
+        continuous_primary_params=(25.0, 8.0, 28.5, 8.0),
+    )
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_18",
+        experiment_id="exp_18_clean_rev_win",
+        name="Continuous Revenue Win",
+        description="Clean randomized experiment with +3.50 continuous revenue_per_user lift.",
+        expected_decision="rollout",
+        injected_primary_effect=3.5,
+        expected_diagnostics_pass=True,
+        category="clean",
+    ))
+
+    # --- Scenario 19: Clean Continuous Revenue Loss -> HOLD ---
+    _create_experiment(
+        "exp_19_clean_rev_loss",
+        "Discount Cannibalization Loss",
+        3000,
+        3000,
+        0.0,
+        0.0,
+        primary_metric_name="revenue_per_user",
+        continuous_primary_params=(30.0, 8.0, 27.0, 8.0),
+    )
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_19",
+        experiment_id="exp_19_clean_rev_loss",
+        name="Continuous Revenue Loss",
+        description="Clean randomized experiment with -3.00 continuous revenue_per_user decline.",
+        expected_decision="hold",
+        injected_primary_effect=-3.0,
+        expected_diagnostics_pass=True,
+        category="clean",
+    ))
+
+    # --- Scenario 20: Marginally Underpowered -> INVESTIGATE ---
+    _create_experiment("exp_20_underpowered_3", "Mobile Onboarding Micro-Copy", 200, 200, 0.15, 0.17)
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_20",
+        experiment_id="exp_20_underpowered_3",
+        name="Marginally Underpowered Experiment",
+        description="400 total users with +2.0pp effect; insufficient power to distinguish from noise.",
+        expected_decision="investigate",
+        injected_primary_effect=0.02,
+        expected_diagnostics_pass=True,
+        category="underpowered",
+    ))
+
+    # --- Scenario 21: Subtle SRM (52/48 Split at Large N) -> INVESTIGATE ---
+    _create_experiment("exp_21_subtle_srm", "CDN Cache Subtle SRM", 10400, 9600, 0.10, 0.13)
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_21",
+        experiment_id="exp_21_subtle_srm",
+        name="Subtle Sample Ratio Mismatch (52/48)",
+        description="Subtle 52/48 split across 20,000 users triggers chi-square SRM failure.",
+        expected_decision="investigate",
+        injected_primary_effect=0.03,
+        expected_diagnostics_pass=False,
+        expected_warnings=["Sample Ratio Mismatch"],
+        category="srm",
+    ))
+
+    # --- Scenario 22: Reverse SRM (40/60 Split) -> INVESTIGATE ---
+    _create_experiment("exp_22_reverse_srm", "Over-Allocated Treatment SRM", 4000, 6000, 0.10, 0.13)
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_22",
+        experiment_id="exp_22_reverse_srm",
+        name="Reverse Sample Ratio Mismatch (40/60)",
+        description="Treatment over-allocated 60/40 against intended 50/50 split.",
+        expected_decision="investigate",
+        injected_primary_effect=0.03,
+        expected_diagnostics_pass=False,
+        expected_warnings=["Sample Ratio Mismatch"],
+        category="srm",
+    ))
+
+    # --- Scenario 23: Multi-Covariate Imbalance -> INVESTIGATE ---
+    _create_experiment(
+        "exp_23_multi_cov_imbalance",
+        "Broken Geo & Device Stratification",
+        5000,
+        5000,
+        0.10,
+        0.14,
+        covariates={"cov_tenure": (10.0, 22.0), "cov_orders": (2.0, 8.0)},
+    )
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_23",
+        experiment_id="exp_23_multi_cov_imbalance",
+        name="Multi-Covariate Imbalance",
+        description="Multiple pre-treatment covariates exhibit severe imbalance between arms.",
+        expected_decision="investigate",
+        injected_primary_effect=0.04,
+        expected_diagnostics_pass=False,
+        expected_warnings=["Covariate imbalance detected"],
+        category="invalid_randomization",
+    ))
+
+    # --- Scenario 24: Moderate Differential Attrition (15% vs 2%) -> INVESTIGATE ---
+    _create_experiment(
+        "exp_24_mod_attrition",
+        "Client Crash Telemetry Drop",
+        5000,
+        5000,
+        0.10,
+        0.13,
+        missing_rate_ctrl=0.02,
+        missing_rate_treat=0.15,
+    )
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_24",
+        experiment_id="exp_24_mod_attrition",
+        name="Moderate Differential Attrition",
+        description="Treatment has 15% missingness vs 2% control, exceeding 5% attrition threshold.",
+        expected_decision="investigate",
+        injected_primary_effect=0.03,
+        expected_diagnostics_pass=False,
+        category="invalid_randomization",
+    ))
+
+    # --- Scenario 25: Guardrail Refund Rate Spike -> HOLD ---
+    _create_experiment(
+        "exp_25_guardrail_refund",
+        "One-Click Upsell Refund Spike",
+        5000,
+        5000,
+        0.10,
+        0.14,
+        guardrail_effects={"refund_rate": (0.03, 0.08)},
+    )
+    guardrail_records.append({
+        "experiment_id": "exp_25_guardrail_refund",
+        "metric_name": "refund_rate",
+        "direction": "max_increase",
+        "threshold": 0.01,
+    })
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_25",
+        experiment_id="exp_25_guardrail_refund",
+        name="Guardrail Refund Rate Spike",
+        description="Conversion rises +4.0pp but refund_rate jumps +5.0pp, violating guardrail.",
+        expected_decision="hold",
+        injected_primary_effect=0.04,
+        expected_diagnostics_pass=True,
+        category="guardrail_regression",
+    ))
+
+    # --- Scenario 26: Multi-Guardrail Partial Failure -> HOLD ---
+    _create_experiment(
+        "exp_26_multi_guardrail_fail",
+        "Aggressive Notification Cadence",
+        5000,
+        5000,
+        0.10,
+        0.13,
+        guardrail_effects={"refund_rate": (0.04, 0.04), "retention_30d": (0.65, 0.58)},
+    )
+    guardrail_records.extend([
+        {
+            "experiment_id": "exp_26_multi_guardrail_fail",
+            "metric_name": "refund_rate",
+            "direction": "max_increase",
+            "threshold": 0.01,
+        },
+        {
+            "experiment_id": "exp_26_multi_guardrail_fail",
+            "metric_name": "retention_30d",
+            "direction": "max_drop_pct",
+            "threshold": -0.02,
+        },
+    ])
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_26",
+        experiment_id="exp_26_multi_guardrail_fail",
+        name="Multi-Guardrail Partial Failure",
+        description="Refund rate passes, but retention_30d drops -7.0pp, forcing HOLD.",
+        expected_decision="hold",
+        injected_primary_effect=0.03,
+        expected_diagnostics_pass=True,
+        category="guardrail_regression",
+    ))
+
+    # --- Scenario 27: Clean Win With Healthy Guardrails -> ROLLOUT ---
+    _create_experiment(
+        "exp_27_healthy_guardrails",
+        "Checkout Express Pay Clean Win",
+        5000,
+        5000,
+        0.10,
+        0.14,
+        guardrail_effects={"refund_rate": (0.04, 0.04), "retention_30d": (0.60, 0.61)},
+    )
+    guardrail_records.extend([
+        {
+            "experiment_id": "exp_27_healthy_guardrails",
+            "metric_name": "refund_rate",
+            "direction": "max_increase",
+            "threshold": 0.01,
+        },
+        {
+            "experiment_id": "exp_27_healthy_guardrails",
+            "metric_name": "retention_30d",
+            "direction": "max_drop_pct",
+            "threshold": -0.02,
+        },
+    ])
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_27",
+        experiment_id="exp_27_healthy_guardrails",
+        name="Clean Win With Healthy Guardrails",
+        description="Primary conversion +4.0pp and both refund_rate and retention_30d guardrails pass.",
+        expected_decision="rollout",
+        injected_primary_effect=0.04,
+        expected_diagnostics_pass=True,
+        category="clean",
+    ))
+
+    # --- Scenario 28: Multiple Testing Zero-Effect (12 Endpoints) -> INVESTIGATE ---
+    _create_experiment(
+        "exp_28_multiple_testing_12",
+        "Wide Metric Sweep Experiment",
+        4000,
+        4000,
+        0.12,
+        0.12,
+        guardrail_effects={f"metric_sweep_{k}": (0.20, 0.20) for k in range(1, 12)},
+    )
+    for k in range(1, 12):
+        guardrail_records.append({
+            "experiment_id": "exp_28_multiple_testing_12",
+            "metric_name": f"metric_sweep_{k}",
+            "direction": "max_increase",
+            "threshold": 0.02,
+        })
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_28",
+        experiment_id="exp_28_multiple_testing_12",
+        name="Wide Multiple Testing Null",
+        description="12 endpoints tested with zero true effect; FDR control prevents false win.",
+        expected_decision="investigate",
+        injected_primary_effect=0.0,
+        expected_diagnostics_pass=True,
+        category="multiple_testing",
+    ))
+
+    # --- Scenario 29: Panel DiD Parallel Trends Violation -> INVESTIGATE ---
+    exp_records.append({
+        "experiment_id": "exp_29_panel_did_pretrend_fail",
+        "name": "Panel Divergent Pre-Trend DiD",
+        "start_date": base_date,
+        "end_date": base_date + timedelta(days=14),
+        "treatment": "treated_geo",
+        "control": "control_geo",
+    })
+    for u in range(500):
+        uid_c = f"exp_29_ctrl_{u}"
+        assignment_records.append({
+            "user_id": uid_c,
+            "experiment_id": "exp_29_panel_did_pretrend_fail",
+            "variant": "control_geo",
+            "assigned_at": base_date - timedelta(days=7),
+        })
+        metric_records.append({
+            "user_id": uid_c,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(10.0, 1.0)),
+            "timestamp": base_date - timedelta(days=3),
+        })
+        metric_records.append({
+            "user_id": uid_c,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(10.5, 1.0)),
+            "timestamp": base_date + timedelta(days=3),
+        })
+
+        uid_t = f"exp_29_treat_{u}"
+        assignment_records.append({
+            "user_id": uid_t,
+            "experiment_id": "exp_29_panel_did_pretrend_fail",
+            "variant": "treated_geo",
+            "assigned_at": base_date - timedelta(days=7),
+        })
+        # Pre-period baseline diverges by +3.0 (> 0.15 threshold)
+        metric_records.append({
+            "user_id": uid_t,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(13.0, 1.0)),
+            "timestamp": base_date - timedelta(days=3),
+        })
+        metric_records.append({
+            "user_id": uid_t,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(16.5, 1.0)),
+            "timestamp": base_date + timedelta(days=3),
+        })
+
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_29",
+        experiment_id="exp_29_panel_did_pretrend_fail",
+        name="DiD Parallel Trends Violation",
+        description="Panel quasi-experiment where pre-period baseline diverges significantly between groups.",
+        expected_decision="investigate",
+        injected_primary_effect=3.0,
+        expected_diagnostics_pass=False,
+        expected_warnings=["Parallel trends concern"],
+        category="panel_did",
+    ))
+
+    # --- Scenario 30: Panel DiD Null Effect -> INVESTIGATE ---
+    exp_records.append({
+        "experiment_id": "exp_30_panel_did_null",
+        "name": "Panel Neutral Policy DiD",
+        "start_date": base_date,
+        "end_date": base_date + timedelta(days=14),
+        "treatment": "treated_region",
+        "control": "control_region",
+    })
+    for u in range(500):
+        uid_c = f"exp_30_ctrl_{u}"
+        assignment_records.append({
+            "user_id": uid_c,
+            "experiment_id": "exp_30_panel_did_null",
+            "variant": "control_region",
+            "assigned_at": base_date - timedelta(days=7),
+        })
+        metric_records.append({
+            "user_id": uid_c,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(15.0, 1.0)),
+            "timestamp": base_date - timedelta(days=3),
+        })
+        metric_records.append({
+            "user_id": uid_c,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(15.5, 1.0)),
+            "timestamp": base_date + timedelta(days=3),
+        })
+
+        uid_t = f"exp_30_treat_{u}"
+        assignment_records.append({
+            "user_id": uid_t,
+            "experiment_id": "exp_30_panel_did_null",
+            "variant": "treated_region",
+            "assigned_at": base_date - timedelta(days=7),
+        })
+        metric_records.append({
+            "user_id": uid_t,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(15.0, 1.0)),
+            "timestamp": base_date - timedelta(days=3),
+        })
+        metric_records.append({
+            "user_id": uid_t,
+            "metric_name": "conversion",
+            "metric_value": float(rng.normal(15.5, 1.0)),
+            "timestamp": base_date + timedelta(days=3),
+        })
+
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_30",
+        experiment_id="exp_30_panel_did_null",
+        name="DiD Null Effect",
+        description="Panel quasi-experiment with parallel pre-trends and zero causal effect.",
+        expected_decision="investigate",
+        injected_primary_effect=0.0,
+        expected_diagnostics_pass=True,
+        category="panel_did",
+    ))
+
+    # --- Scenario 31: Observational DML Negative Causal Effect -> HOLD ---
+    exp_records.append({
+        "experiment_id": "exp_31_observational_dml_loss",
+        "name": "Observational Churn Fee DML",
+        "start_date": base_date,
+        "end_date": base_date + timedelta(days=14),
+        "treatment": "fee_exposed",
+        "control": "fee_exempt",
+    })
+    for u in range(800):
+        cov_spend = float(rng.normal(100.0, 20.0))
+        propensity = 1.0 / (1.0 + np.exp(-(0.04 * (cov_spend - 100.0))))
+        is_treated = int(rng.binomial(1, max(0.1, min(0.9, propensity))))
+        variant = "fee_exposed" if is_treated else "fee_exempt"
+
+        # High spenders get the fee AND spend more, hiding a -4.0 true negative effect
+        y_val = float(20.0 + 0.4 * cov_spend - 4.0 * is_treated + rng.normal(0, 1.0))
+
+        uid = f"exp_31_user_{u}"
+        assignment_records.append({
+            "user_id": uid,
+            "experiment_id": "exp_31_observational_dml_loss",
+            "variant": variant,
+            "assigned_at": base_date,
+        })
+        metric_records.append({
+            "user_id": uid,
+            "metric_name": "conversion",
+            "metric_value": y_val,
+            "timestamp": base_date + timedelta(days=1),
+        })
+        metric_records.append({
+            "user_id": uid,
+            "metric_name": "cov_spend",
+            "metric_value": cov_spend,
+            "timestamp": base_date,
+        })
+
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_31",
+        experiment_id="exp_31_observational_dml_loss",
+        name="Observational DML Negative Effect",
+        description="Confounded observational data where high-spend users receive treatment, masking a -4.0 true causal decline.",
+        expected_decision="hold",
+        injected_primary_effect=-4.0,
+        expected_diagnostics_pass=True,
+        category="observational_dml",
+    ))
+
+    # --- Scenario 32: Observational DML Non-Linear Confounding Win -> ROLLOUT ---
+    exp_records.append({
+        "experiment_id": "exp_32_observational_nonlinear_win",
+        "name": "Observational Non-Linear Onboarding DML",
+        "start_date": base_date,
+        "end_date": base_date + timedelta(days=14),
+        "treatment": "guided_setup",
+        "control": "self_serve",
+    })
+    for u in range(800):
+        cov_age = float(rng.normal(35.0, 8.0))
+        cov_sessions = float(rng.normal(12.0, 4.0))
+        propensity = 1.0 / (1.0 + np.exp(-(0.06 * (cov_age - 35.0) - 0.15 * (cov_sessions - 12.0))))
+        is_treated = int(rng.binomial(1, max(0.1, min(0.9, propensity))))
+        variant = "guided_setup" if is_treated else "self_serve"
+
+        y_val = float(
+            15.0
+            + 0.25 * cov_age
+            + 0.02 * ((cov_sessions - 12.0) ** 2)
+            + 4.5 * is_treated
+            + rng.normal(0, 1.0)
+        )
+
+        uid = f"exp_32_user_{u}"
+        assignment_records.append({
+            "user_id": uid,
+            "experiment_id": "exp_32_observational_nonlinear_win",
+            "variant": variant,
+            "assigned_at": base_date,
+        })
+        metric_records.append({
+            "user_id": uid,
+            "metric_name": "conversion",
+            "metric_value": y_val,
+            "timestamp": base_date + timedelta(days=1),
+        })
+        metric_records.append({
+            "user_id": uid,
+            "metric_name": "cov_age",
+            "metric_value": cov_age,
+            "timestamp": base_date,
+        })
+        metric_records.append({
+            "user_id": uid,
+            "metric_name": "cov_sessions",
+            "metric_value": cov_sessions,
+            "timestamp": base_date,
+        })
+
+    scenarios.append(ScenarioMetadata(
+        scenario_id="scen_32",
+        experiment_id="exp_32_observational_nonlinear_win",
+        name="Observational DML Non-Linear Win",
+        description="Observational data with non-linear confounding where DML recovers +4.5 true causal lift.",
+        expected_decision="rollout",
+        injected_primary_effect=4.5,
         expected_diagnostics_pass=True,
         category="observational_dml",
     ))
